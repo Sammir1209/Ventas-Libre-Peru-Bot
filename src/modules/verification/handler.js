@@ -10,6 +10,7 @@ const { toMathBold } = require('../../utils/aesthetic');
 // ── Sub-Agentes Especializados de Verificación ──
 const SentinelAgent = require('./agents/sentinelAgent');
 const UIAgent = require('./agents/uiAgent');
+const presentation=require('../community/runtime');
 const { resolveRequiredChats, verifyMembership, completeOnboarding, acquireVerificationLock } = require('./onboarding');
 const UnmuteExecutorAgent = require('./agents/unmuteExecutorAgent');
 const { applyOwnedRestriction, releaseOwnedRestriction, successfulRelease, createSpeakerReconciler, repairIndividual, keyFor } = require('./recovery');
@@ -158,6 +159,7 @@ const verifyRecoveryDependencies = {
   removePending:db.removePendingVerification,
   persist:UnmuteExecutorAgent.persistVerification.bind(UnmuteExecutorAgent),
   renderWelcome,
+  sendWelcome:ctx=>presentation.send(ctx,ctx.from,'verified'),
   renderPrompt:(ctx,chats)=>({
     text:UIAgent.renderWelcomeMessage(ctx.from,ctx.tenant?.community_name || ctx.chat?.title || 'Comunidad',chats),
     keyboard:UIAgent.renderWelcomeKeyboard(ctx.from.id,chats,groupFolderLink(ctx)),
@@ -411,6 +413,9 @@ function register(bot) {
       return;
     }
 
+    const scoped={api:ctx.api,me:ctx.me,tenant:ctx.tenant,chat};
+    const greetJoin=()=>presentation.send(scoped,user,'join');
+
     // Comprobar si la verificación está desactivada para este grupo
     let isDisabled = await redisDb.getCache(`verify_disabled:${chatId}`);
     if (isDisabled === null || isDisabled === undefined) {
@@ -419,22 +424,18 @@ function register(bot) {
       if (isDisabled) await redisDb.setCache(`verify_disabled:${chatId}`, true, 86400 * 365);
     }
 
-    if (isDisabled) {
-      return;
-    }
+    if (isDisabled) return greetJoin();
 
-    if (!await isManagedGroup({...ctx, api:ctx.api, me:ctx.me, tenant:ctx.tenant, chat},chatId)) return;
+    if (!await isManagedGroup(scoped,chatId)) return;
 
     // Si no se han configurado canales obligatorios para este bot o sub-bot, no activar el sistema de mutear
     const channelsRequired = await getChannelsToVerify(ctx);
-    if (!channelsRequired || channelsRequired.length === 0) {
-      return;
-    }
+    if (!channelsRequired || channelsRequired.length === 0) return greetJoin();
 
     // Comprobar con SentinelAgent si el usuario ya está verificado previamente
     const tenantId = ctx?.tenant?.id || null;
     const isVerified = await SentinelAgent.isUserVerified(userId, tenantId);
-    if (isVerified) return;
+    if (isVerified) return greetJoin();
 
     // Comprobar si el usuario es un estafador fichado en Lista Negra
     const burnedScammer = await SentinelAgent.checkBlacklist(userId, username);
@@ -485,7 +486,7 @@ function register(bot) {
       } catch {}
       if (missing && missing.length === 0) {
         await UnmuteExecutorAgent.persistVerification(userId, tenantId);
-        await ctx.api.sendMessage(chatId, UIAgent.renderSuccessMessage(user,communityName),{parse_mode:'HTML'});
+        await presentation.send({api:ctx.api,me:ctx.me,tenant:ctx.tenant,chat},user,'verified');
         return;
       }
 
@@ -521,6 +522,14 @@ function register(bot) {
     } catch (err) {
       console.error('⟡ Verificación: Error en message:new_chat_members:', err.message);
     }
+  });
+
+  bot.on('message:left_chat_member',async (ctx,next)=>{
+    try{
+      const member=ctx.message?.left_chat_member;
+      if(member&&ctx.from?.id===member.id)await presentation.send(ctx,member,'farewell');
+    }catch{}
+    return next();
   });
 
   // ── Evento 2: chat_member (Para supergrupos grandes o con mensajes de servicio ocultos) ──
@@ -581,6 +590,7 @@ function register(bot) {
     getPending: db.getPendingVerification,
     persist: UnmuteExecutorAgent.persistVerification.bind(UnmuteExecutorAgent),
     removePending: db.removePendingVerification,
+    sendWelcome:current=>presentation.send(current,current.from,'verified'),
     welcome: current => UIAgent.renderSuccessMessage(current.from, current.tenant?.community_name || current.chat?.title || 'Ventas Libres Perú'),
     refreshPrompt: (current, chats) => current.api.editMessageText(current.chat.id, current.callbackQuery.message.message_id,
       UIAgent.renderWelcomeMessage(current.from, current.tenant?.community_name || current.chat?.title || 'Ventas Libres Perú', chats),

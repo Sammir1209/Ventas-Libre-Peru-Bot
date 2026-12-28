@@ -73,7 +73,7 @@ async function releaseOwnedRestriction(ctx, userId, cache) {
 const successfulRelease = result => ['released','already_allowed'].includes(result?.status);
 
 // Refresh user-requested checks at limited cadence. Cache status only, never message content.
-function createSpeakerReconciler({ isManagedGroup, getChannels, cache, getPending, addPending, removePending, persist, renderPrompt, renderWelcome }) {
+function createSpeakerReconciler({ isManagedGroup, getChannels, cache, getPending, addPending, removePending, persist, renderPrompt, renderWelcome, sendWelcome }) {
   const checked = new Map(); const perGroup = new Map();
   function remember(map, key, value, max = 1000) {
     map.delete(key); map.set(key,value);
@@ -122,7 +122,8 @@ function createSpeakerReconciler({ isManagedGroup, getChannels, cache, getPendin
       await persist(user.id,ctx.tenant?.id || null);
       await removePending(chat.id,user.id);
       if (pending.welcome_msg_id) await ctx.api.deleteMessage(chat.id,Number(pending.welcome_msg_id)).catch(()=>{});
-      await ctx.api.sendMessage(chat.id,renderWelcome(ctx),{parse_mode:'HTML'}).catch(()=>{});
+      if(sendWelcome)await sendWelcome(ctx).catch(()=>{});
+      else await ctx.api.sendMessage(chat.id,renderWelcome(ctx),{parse_mode:'HTML'}).catch(()=>{});
     } catch {
       // API/configuration failures never become membership approval or a new sanction.
     } finally {
@@ -132,7 +133,7 @@ function createSpeakerReconciler({ isManagedGroup, getChannels, cache, getPendin
   return check;
 }
 
-async function repairIndividual(ctx,userId,{isManagedGroup,getChannels,cache,getPending,removePending,persist,renderWelcome}) {
+async function repairIndividual(ctx,userId,{isManagedGroup,getChannels,cache,getPending,removePending,persist,renderWelcome,sendWelcome}) {
   if (ctx.chat?.type !== 'supergroup' || !Number.isSafeInteger(userId) || userId<=0) return 'invalid';
   const lock = acquireVerificationLock([ctx.tenant?.id||'global',ctx.chat.id,userId].join(':'));
   if (!lock) return 'busy';
@@ -148,7 +149,10 @@ async function repairIndividual(ctx,userId,{isManagedGroup,getChannels,cache,get
     await persist(userId,ctx.tenant?.id||null);
     await removePending(ctx.chat.id,userId);
     if (pending.welcome_msg_id) await ctx.api.deleteMessage(ctx.chat.id,Number(pending.welcome_msg_id)).catch(()=>{});
-    await ctx.api.sendMessage(ctx.chat.id,renderWelcome({tenant:ctx.tenant,chat:ctx.chat,from:{id:userId,first_name:pending.first_name||'miembro'}}),{parse_mode:'HTML'}).catch(()=>{});
+    const target={api:ctx.api,me:ctx.me,tenant:ctx.tenant,chat:ctx.chat,from:{id:userId,first_name:pending.first_name||'miembro'}};
+    if(sendWelcome)await sendWelcome(target).catch(()=>{});
+    else await ctx.api.sendMessage(ctx.chat.id,renderWelcome(target),{parse_mode:'HTML'}).catch(()=>{});
+
     return result.status;
   } catch {
     return 'error';

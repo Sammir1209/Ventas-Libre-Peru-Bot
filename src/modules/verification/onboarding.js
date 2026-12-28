@@ -45,7 +45,7 @@ async function verifyMembership(api, chats, userId) {
   }
   return missing;
 }
-async function completeOnboarding(ctx, { getChannels, getPending, persist, removePending, welcome, refreshPrompt, answer, unmute }) {
+async function completeOnboarding(ctx, { getChannels, getPending, persist, removePending, welcome, sendWelcome, refreshPrompt, answer, unmute }) {
   const clickerId = ctx.from?.id;
   const targetUserId = ctx.match?.[1] ? Number(ctx.match[1]) : null;
   const chatId = ctx.chat?.id;
@@ -77,7 +77,8 @@ async function completeOnboarding(ctx, { getChannels, getPending, persist, remov
     await removePending(chatId, clickerId);
     // Only the exact persisted verification prompt is removed. No unrelated messages.
     await ctx.api.deleteMessage(chatId, msg.message_id).catch(() => {});
-    await ctx.api.sendMessage(chatId, welcome(ctx), { parse_mode: 'HTML' }).catch(() => {});
+    if (sendWelcome) await sendWelcome(ctx).catch(()=>{});
+    else await ctx.api.sendMessage(chatId, welcome(ctx), { parse_mode: 'HTML' }).catch(() => {});
     return answer(ctx, { text: '¡Listo! Tu membresía fue verificada.' });
   } catch {
     return answer(ctx, { text: 'Telegram no pudo comprobar tu membresía ahora. Vuelve a intentarlo o avisa al equipo.', show_alert: true });

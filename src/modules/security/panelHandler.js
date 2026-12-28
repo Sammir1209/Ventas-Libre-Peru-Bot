@@ -8,6 +8,7 @@ const { InlineKeyboard } = require('grammy');
 const { isGlobalOwner, DEFAULT_COMMUNITY_NAME } = require('../../utils/tenantContext');
 const { toMathBold } = require('../../utils/aesthetic');
 const { heading, sectionTitle, buttonLabel, DECORATION } = require('../../utils/communityStyle');
+const presentation=require('../community/runtime');
 const adminLabel = text => buttonLabel(text, { decoration: DECORATION.sansBold });
 
 // ══════════════════════════════════════════════════════════
@@ -393,74 +394,36 @@ function getFloodKeyboard(chatId, sec) {
 }
 
 // ── Sub-Panel 3: Bienvenida & Captcha ──
-function renderWelcomeMenu(chatId, sec) {
-  const dateFormatted = getSuperscriptDate();
-  const welState = sec.welcome_enabled ? '[ ✓ ACTIVA ]' : '[ ✗ APAGADA ]';
-  const autoDelText = !sec.welcome_autodelete ? 'DESACTIVADO' : `${sec.welcome_autodelete} segundos`;
-  const verState = sec.verify_enabled ? '[ ✓ ACTIVO ]' : '[ ✗ APAGADO ]';
-  const folState = sec.verify_folder_enabled ? '[ ✓ ACTIVA ]' : '[ ✗ APAGADA ]';
-
-  return (
-    `❖ <b>[SISTEMA DE BIENVENIDA & CAPTCHA]</b>\n` +
-    `══════\n` +
-    `▸ <b>Chat ID:</b> <code>${chatId}</code>\n` +
-    `Gestiona el ingreso y verificación de nuevos miembros:\n\n` +
-    `▸ <b>Mensaje de Bienvenida:</b> <b>${welState}</b>\n` +
-    `▸ <b>Auto-Borrado de Bienvenida:</b> <code>${autoDelText}</code>\n` +
-    `▸ <b>Verificación Captcha:</b> <b>${verState}</b>\n` +
-    `▸ <b>Verif. Carpeta de Canales:</b> <b>${folState}</b>\n\n` +
-    `──────\n` +
-    `${dateFormatted}`
-  );
+function renderWelcomeMenu(chatId,settings){
+  return presentation.configSummary(settings);
 }
-
-function getWelcomeKeyboard(chatId, sec) {
-  const welText = sec.welcome_enabled ? '[ ✓ ON ]' : '[ ✗ OFF ]';
-  const delText = !sec.welcome_autodelete ? 'OFF' : `${sec.welcome_autodelete}s`;
-  const verText = sec.verify_enabled ? '[ ✓ ON ]' : '[ ✗ OFF ]';
-  const folText = sec.verify_folder_enabled ? '[ ✓ ON ]' : '[ ✗ OFF ]';
-
+function getWelcomeKeyboard(chatId,settings){
+  const label={verified:'Solo verificados',all:'Todos los ingresos',off:'Desactivada'}[settings.welcomeMode];
   return new InlineKeyboard()
-    .text(`❖ Bienvenida: ${welText}`, `gh_wel_tog:${chatId}`).primary()
-    .row()
-    .text(`✧ Auto-Borrado: [ ${delText} ] ↺`, `gh_wel_del:${chatId}`).primary()
-    .row()
-    .text(`✦ Captcha: ${verText}`, `gh_wel_ver:${chatId}`).primary()
-    .text(`❖ Carpeta Canales: ${folText}`, `gh_wel_fol:${chatId}`).primary()
-    .row()
-    .text(`▸ Previsualizar Bienvenida`, `gh_wel_prev:${chatId}`).primary()
-    .row()
-    .text(adminLabel('‹ Inicio'), `gh_main:${chatId}`).primary()
-    .text(adminLabel('Cerrar'), 'panel_close').danger();
+    .text('Bienvenida: '+label,`gh_wel_tog:${chatId}`).row()
+    .text('Despedida: '+(settings.farewell?'Activa':'Inactiva'),`gh_wel_farewell:${chatId}`).row()
+    .text('Reto opcional: '+(settings.challenge?'Activo':'Inactivo'),`gh_wel_ver:${chatId}`).row()
+    .text('Retirar saludo: '+(settings.autoDelete?settings.autoDelete+' s':'Nunca'),`gh_wel_del:${chatId}`).row()
+    .text('Previsualizar saludo',`gh_wel_prev:${chatId}`).row()
+    .text('‹ Inicio',`gh_main:${chatId}`).text('Cerrar','panel_close').danger();
 }
 
 // ── Sub-Panel 4: Modo Noche (Night Mode) ──
 function renderNightMenu(chatId, sec) {
-  const dateFormatted = getSuperscriptDate();
-  const estado = sec.night_mode_enabled ? '[ ✓ ACTIVO ]' : '[ ✗ APAGADO ]';
-  return (
-    `✧ <b>[MODO NOCHE / HORARIO DE SILENCIO]</b>\n` +
-    `══════\n` +
-    `▸ <b>Chat ID:</b> <code>${chatId}</code>\n` +
-    `Silencia automáticamente el grupo durante la madrugada y restablece los permisos al amanecer:\n\n` +
-    `▸ <b>Estado:</b> <b>${estado}</b>\n` +
-    `▸ <b>Horario de Silencio:</b> <code>${sec.night_mode_start || '00:00'} - ${sec.night_mode_end || '07:00'}</code> (Hora Perú / Lima)\n` +
-    `▸ <b>Acción:</b> El bot revoca los permisos de envío de texto de miembros no-admin durante la noche.\n\n` +
-    `──────\n` +
-    `${dateFormatted}`
-  );
+  return [
+    '✦ ' + heading('Horario de silencio', { decoration: DECORATION.sansBoldItalic }),
+    '━━━━━━━━━━━━━━━━━━',
+    '<b>Revisión manual · Sin cambios automáticos</b>',
+    '',
+    `Horario anterior: <code>${escapeHtml(sec.night_mode_start || '00:00')} - ${escapeHtml(sec.night_mode_end || '07:00')}</code> (Perú)`,
+    '',
+    'Para evitar alterar restricciones legítimas, el bot no cambia los permisos generales automáticamente.',
+    'El administrador autorizado puede revisar los permisos del grupo directamente en Telegram.',
+  ].join('\n');
 }
 
 function getNightKeyboard(chatId, sec) {
-  const stText = sec.night_mode_enabled ? '[ ✓ ACTIVO ]' : '[ ✗ APAGADO ]';
   return new InlineKeyboard()
-    .text(`✧ Modo Noche: ${stText}`, `gh_night_tog:${chatId}`).primary()
-    .row()
-    .text(`▸ Preset: 00:00 - 07:00`, `gh_night_pre:${chatId}:00-07`)
-    .text(`▸ Preset: 23:00 - 06:00`, `gh_night_pre:${chatId}:23-06`)
-    .row()
-    .text(`▸ Preset: 01:00 - 08:00`, `gh_night_pre:${chatId}:01-08`)
-    .row()
     .text(adminLabel('‹ Inicio'), `gh_main:${chatId}`).primary()
     .text(adminLabel('Cerrar'), 'panel_close').danger();
 }
@@ -694,9 +657,8 @@ function renderStatusAudit(chatId, groupTitle, sec, locks) {
     `❖ <b>ESCUDOS ACTIVOS:</b>\n` +
     `• Anti-Flood: <b>${sec.anti_flood_enabled ? '[ ✓ ACTIVO ]' : '[ ✗ APAGADO ]'}</b> (${sec.anti_flood_msg_limit}msg/${sec.anti_flood_window_seconds}s ➔ ${sec.anti_flood_action})\n` +
     `• Anti-Raid: <b>${sec.anti_raid_enabled ? '[ ✓ ACTIVO ]' : '[ ✗ APAGADO ]'}</b>\n` +
-    `• Bienvenida: <b>${sec.welcome_enabled ? '[ ✓ ACTIVA ]' : '[ ✗ APAGADA ]'}</b>\n` +
-    `• Captcha / Verif: <b>${sec.verify_enabled ? '[ ✓ ACTIVO ]' : '[ ✗ APAGADO ]'}</b>\n` +
-    `• Modo Noche: <b>${sec.night_mode_enabled ? '[ ✓ ACTIVO ]' : '[ ✗ APAGADO ]'}</b> (${sec.night_mode_start || '00:00'} - ${sec.night_mode_end || '07:00'})\n` +
+    '• Saludos y reto opcional: consulta Comunidad > Bienvenida.\n' +
+    `• Modo Noche: <b>Revisión manual</b> (sin cambios automáticos)\n` +
     `• Sistema Warns: <b>${sec.warn_limit} máx</b> ➔ Sanción: <b>${sec.warn_action}</b>\n` +
     `• Clean Service: <b>${sec.clean_service_enabled ? '[ ✓ ACTIVO ]' : '[ ✗ APAGADO ]'}</b>\n\n` +
     `❖ <b>MATRIZ DE BLOQUEOS (LOCKS):</b>\n` +
@@ -903,7 +865,8 @@ function register(bot) {
       }
 
       if (section === 'welcome') {
-        const sec = await db.getGroupSecuritySettings(chatId);
+        if(!await presentation.canAdminister(ctx,chatId))return ctx.editMessageText('Solo los administradores de Telegram de esta comunidad pueden configurar sus saludos.',{reply_markup:new InlineKeyboard().text('‹ Inicio',`gh_main:${chatId}`)});
+        const sec = await presentation.get(chatId,ctx.tenant?.id||null);
         return await ctx.editMessageText(renderWelcomeMenu(chatId, sec), {
           parse_mode: 'HTML',
           reply_markup: getWelcomeKeyboard(chatId, sec),
@@ -1164,109 +1127,39 @@ function register(bot) {
   });
 
   // ── Acciones de Bienvenida & Captcha ──
-  groupCallback(/^gh_wel_tog:(-?\d+)$/, async (ctx) => {
-    try {
-      const chatId = Number(ctx.match[1]);
-      const sec = await db.getGroupSecuritySettings(chatId);
-      sec.welcome_enabled = !sec.welcome_enabled;
-      await db.updateGroupSecuritySettings(chatId, sec);
-      await ctx.answerCallbackQuery({ text: `Bienvenida: ${sec.welcome_enabled ? '[ ✓ ON ]' : '[ ✗ OFF ]'}` });
-      await ctx.editMessageText(renderWelcomeMenu(chatId, sec), {
-        parse_mode: 'HTML',
-        reply_markup: getWelcomeKeyboard(chatId, sec),
-      });
-    } catch (err) {}
+  async function updateGreeting(ctx,change){
+    const chatId=Number(ctx.match[1]);
+    try{
+      if(!await presentation.canAdminister(ctx,chatId))return ctx.answerCallbackQuery({text:'Solo los administradores de esta comunidad pueden cambiar saludos.',show_alert:true});
+      const current=await presentation.get(chatId,ctx.tenant?.id||null);
+      const settings=await presentation.update(ctx,chatId,change(current));
+      await ctx.answerCallbackQuery({text:'Ajuste guardado.'});
+      await ctx.editMessageText(renderWelcomeMenu(chatId,settings),{parse_mode:'HTML',reply_markup:getWelcomeKeyboard(chatId,settings)});
+    }catch{await ctx.answerCallbackQuery({text:'No se pudo guardar el ajuste. Reintenta.',show_alert:true}).catch(()=>{});}
+  }
+  groupCallback(/^gh_wel_tog:(-?\d+)$/,ctx=>updateGreeting(ctx,s=>({welcomeMode:({verified:'all',all:'off',off:'verified'})[s.welcomeMode]})));
+  groupCallback(/^gh_wel_farewell:(-?\d+)$/,ctx=>updateGreeting(ctx,s=>({farewell:!s.farewell})));
+  groupCallback(/^gh_wel_ver:(-?\d+)$/,ctx=>updateGreeting(ctx,s=>({challenge:!s.challenge})));
+  groupCallback(/^gh_wel_del:(-?\d+)$/,ctx=>updateGreeting(ctx,s=>({autoDelete:[0,30,60,300][([0,30,60,300].indexOf(s.autoDelete)+1)%4]})));
+  // A historical folder toggle never grants permission or changes required membership.
+  groupCallback(/^gh_wel_fol:(-?\d+)$/,ctx=>ctx.answerCallbackQuery({text:'La carpeta se configura por separado. No se modificó ningún requisito.',show_alert:true}));
+  groupCallback(/^gh_wel_prev:(-?\d+)$/,async ctx=>{
+    const chatId=Number(ctx.match[1]);
+    try{
+      if(!await presentation.canAdminister(ctx,chatId))return ctx.answerCallbackQuery({text:'Solo administradores de esta comunidad.',show_alert:true});
+      const settings=await presentation.get(chatId,ctx.tenant?.id||null);
+      const chat=await ctx.api.getChat(chatId);
+      await ctx.answerCallbackQuery({text:'Vista previa sin cambios.'});
+      const preview=presentation.render(settings,{first_name:'Miembro de ejemplo'},chat,settings.welcomeMode==='verified'?'verified':'join');
+      return ctx.reply('🪞 <b>Vista previa</b>\n\n'+preview,{parse_mode:'HTML'});
+    }catch{await ctx.answerCallbackQuery({text:'Vista previa no disponible.',show_alert:true}).catch(()=>{});}
   });
 
-  groupCallback(/^gh_wel_del:(-?\d+)$/, async (ctx) => {
-    try {
-      const chatId = Number(ctx.match[1]);
-      const sec = await db.getGroupSecuritySettings(chatId);
-      const options = [0, 30, 60, 300];
-      const nextIdx = (options.indexOf(Number(sec.welcome_autodelete) || 0) + 1) % options.length;
-      sec.welcome_autodelete = options[nextIdx];
-      await db.updateGroupSecuritySettings(chatId, sec);
-      await ctx.answerCallbackQuery({
-        text: sec.welcome_autodelete === 0 ? 'Auto-borrado: DESACTIVADO' : `Auto-borrado: ${sec.welcome_autodelete}s`,
-      });
-      await ctx.editMessageText(renderWelcomeMenu(chatId, sec), {
-        parse_mode: 'HTML',
-        reply_markup: getWelcomeKeyboard(chatId, sec),
-      });
-    } catch (err) {}
-  });
-
-  groupCallback(/^gh_wel_ver:(-?\d+)$/, async (ctx) => {
-    try {
-      const chatId = Number(ctx.match[1]);
-      const sec = await db.getGroupSecuritySettings(chatId);
-      sec.verify_enabled = !sec.verify_enabled;
-      await db.updateGroupSecuritySettings(chatId, sec);
-      await ctx.answerCallbackQuery({ text: `Captcha / Verif: ${sec.verify_enabled ? '[ ✓ ON ]' : '[ ✗ OFF ]'}` });
-      await ctx.editMessageText(renderWelcomeMenu(chatId, sec), {
-        parse_mode: 'HTML',
-        reply_markup: getWelcomeKeyboard(chatId, sec),
-      });
-    } catch (err) {}
-  });
-
-  groupCallback(/^gh_wel_fol:(-?\d+)$/, async (ctx) => {
-    try {
-      const chatId = Number(ctx.match[1]);
-      const sec = await db.getGroupSecuritySettings(chatId);
-      sec.verify_folder_enabled = !sec.verify_folder_enabled;
-      await db.updateGroupSecuritySettings(chatId, sec);
-      await ctx.answerCallbackQuery({
-        text: `Carpeta de Canales: ${sec.verify_folder_enabled ? '[ ✓ ON ]' : '[ ✗ OFF ]'}`,
-      });
-      await ctx.editMessageText(renderWelcomeMenu(chatId, sec), {
-        parse_mode: 'HTML',
-        reply_markup: getWelcomeKeyboard(chatId, sec),
-      });
-    } catch (err) {}
-  });
-
-  groupCallback(/^gh_wel_prev:(-?\d+)$/, async (ctx) => {
-    try {
-      const chatId = Number(ctx.match[1]);
-      const customWelcome = await db.getSetting(`welcome_message_${chatId}`) || await db.getSetting('welcome_message');
-      const text = customWelcome || '⟡ ¡Bienvenido/a a la comunidad oficial de Ventas Libres Perú! Cumple las normas y mantente seguro.';
-      await ctx.answerCallbackQuery();
-      await ctx.reply(`⟡ <b>[VISTA PREVIA DE BIENVENIDA]</b>\n──────\n${text}`, { parse_mode: 'HTML' });
-    } catch (err) {}
-  });
-
-  // ── Acciones de Modo Noche ──
-  groupCallback(/^gh_night_tog:(-?\d+)$/, async (ctx) => {
-    try {
-      const chatId = Number(ctx.match[1]);
-      const sec = await db.getGroupSecuritySettings(chatId);
-      sec.night_mode_enabled = !sec.night_mode_enabled;
-      await db.updateGroupSecuritySettings(chatId, sec);
-      await ctx.answerCallbackQuery({ text: `Modo Noche: ${sec.night_mode_enabled ? '[ ✓ ON ]' : '[ ✗ OFF ]'}` });
-      await ctx.editMessageText(renderNightMenu(chatId, sec), {
-        parse_mode: 'HTML',
-        reply_markup: getNightKeyboard(chatId, sec),
-      });
-    } catch (err) {}
-  });
-
-  groupCallback(/^gh_night_pre:(-?\d+):([0-9\-]+)$/, async (ctx) => {
-    try {
-      const chatId = Number(ctx.match[1]);
-      const preset = ctx.match[2];
-      const [startH, endH] = preset.split('-');
-      const sec = await db.getGroupSecuritySettings(chatId);
-      sec.night_mode_start = `${startH}:00`;
-      sec.night_mode_end = `${endH}:00`;
-      await db.updateGroupSecuritySettings(chatId, sec);
-      await ctx.answerCallbackQuery({ text: `Horario establecido: ${sec.night_mode_start} - ${sec.night_mode_end}` });
-      await ctx.editMessageText(renderNightMenu(chatId, sec), {
-        parse_mode: 'HTML',
-        reply_markup: getNightKeyboard(chatId, sec),
-      });
-    } catch (err) {}
-  });
+  // Los botones antiguos no pueden cambiar la configuración de permisos.
+  groupCallback(/^gh_night_tog:(-?\d+)$/, async ctx =>
+    ctx.answerCallbackQuery({text:'Modo nocturno automático suspendido. Revisa los permisos directamente en Telegram.',show_alert:true}));
+  groupCallback(/^gh_night_pre:(-?\d+):([0-9\-]+)$/, async ctx =>
+    ctx.answerCallbackQuery({text:'El horario requiere revisión manual; no se cambió ningún permiso.',show_alert:true}));
 
   // ── Acciones de Warns ──
   groupCallback(/^gh_warn_lim:(-?\d+):(inc|dec)$/, async (ctx) => {

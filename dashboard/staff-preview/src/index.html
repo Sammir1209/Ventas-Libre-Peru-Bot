@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#131415">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'">
+  <title>VLP Staff · Prototipo Mini App</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Saltar al contenido</a>
+  <aside class="sidebar" aria-label="Menú de escritorio">
+    <div class="brand"><div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><path d="M8 11h7l5.5 19H35l5-14H17" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="23" cy="36" r="2.7" fill="currentColor"/><circle cx="34" cy="36" r="2.7" fill="currentColor"/><path d="m35 7 1.5 4.5L41 13l-4.5 1.5L35 19l-1.5-4.5L29 13l4.5-1.5z" fill="currentColor"/></svg></div><div><strong>VLP<span>.</span></strong><small>Staff workspace</small></div></div>
+    <p class="nav-section-label">GESTIÓN DE COMUNIDAD</p>
+    <nav id="desktop-nav" class="desktop-nav" aria-label="Secciones"></nav>
+    <div class="sidebar-bottom"><div class="shield-icon" data-icon="shield"></div><div><strong>Entorno de diseño</strong><small>Solo datos de ejemplo</small></div></div>
+  </aside>
+  <div class="app">
+    <header class="header">
+      <div class="brand mobile-brand"><div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><path d="M8 11h7l5.5 19H35l5-14H17" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="23" cy="36" r="2.7" fill="currentColor"/><circle cx="34" cy="36" r="2.7" fill="currentColor"/><path d="m35 7 1.5 4.5L41 13l-4.5 1.5L35 19l-1.5-4.5L29 13l4.5-1.5z" fill="currentColor"/></svg></div><div><strong>VLP<span>.</span></strong><small>Staff workspace</small></div></div>
+      <div class="header-title"><strong>Workspace</strong><span> / </span><span id="header-section">Inicio</span></div>
+      <div class="header-actions"><span class="demo-badge"><i></i> DEMO</span><button id="role-button" class="role-button" aria-haspopup="dialog" aria-label="Cambiar rol simulado. Rol actual: Admin demo. No cambia permisos reales."><span class="avatar" aria-hidden="true" data-icon="user"></span><span id="role-label">Admin demo</span><span data-icon="chevron-down" aria-hidden="true"></span></button></div>
+    </header>
+    <main id="main" tabindex="-1">
+      <div class="sandbox-banner" role="note"><span class="sandbox-icon" data-icon="flask"></span><div><strong>Entorno de demostración</strong><span> Datos ficticios · Sin conexión a Telegram</span></div></div>
+      <div id="screen"></div>
+      <div class="footer-note"><span data-icon="lock" aria-hidden="true"></span> Prototipo local · No guarda ni transmite datos</div>
+    </main>
+  </div>
+  <nav class="mobile-nav" id="mobile-nav" aria-label="Navegación principal"></nav>
+  <div id="toast" role="status" aria-live="polite" class="toast" hidden></div>
+  <dialog id="role-dialog" aria-labelledby="role-title">
+    <div class="dialog-head"><div><p class="eyebrow">ACCESO DE DEMOSTRACIÓN</p><h2 id="role-title">Vista por rol</h2></div><button class="icon-button" data-close aria-label="Cerrar" data-icon="x"></button></div>
+    <p class="subtle">Simula los permisos de cada perfil. No inicia sesión ni concede privilegios reales.</p>
+    <div class="dialog-note"><span data-icon="lock"></span><div><strong>Acceso real, pendiente</strong><br>En una integración futura, el servidor deberá validar la identidad individual de Telegram y los permisos de cada comunidad. Aquí no se reciben credenciales.</div></div>
+    <fieldset id="role-options"><legend>Rol para la vista</legend>
+      <label class="role-option"><input type="radio" name="role" value="admin"><span><strong>Administrador</strong><small>Puede editar ajustes de ejemplo.</small></span></label>
+      <label class="role-option"><input type="radio" name="role" value="moderator"><span><strong>Moderador</strong><small>Consulta comunidad, parámetros y estado.</small></span></label>
+      <label class="role-option"><input type="radio" name="role" value="viewer"><span><strong>Solo lectura</strong><small>Consulta inicio y guía de comandos.</small></span></label>
+    </fieldset>
+    <button class="primary-button full" id="apply-role">Aplicar vista</button>
+  </dialog>
+</body>
+</html>
