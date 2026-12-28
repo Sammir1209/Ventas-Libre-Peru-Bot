@@ -1,8 +1,11 @@
 'use strict';
 const {randomBytes,createHash}=require('node:crypto');
 const {buttonLabel,callbackButton,DECORATION,STYLE}=require('../../utils/communityStyle');
+const {InputFile}=require('grammy');
+const {renderSelfProfile}=require('./card');
+const {getOwnAvatar}=require('./avatar');
 
-const CALLBACK=/^vlp-profile:(verify|hide):([A-Za-z0-9_-]{16})$/;
+const CALLBACK=/^vlp-profile:(card|verify|hide):([A-Za-z0-9_-]{16})$/;
 const TTL=3*60*1000, MAX=256;
 const invalid='Esta opción expiró o no te corresponde. Vuelve a abrir /info.';
 const ROLES=new Set(['Propietario','Administrador','Miembro']);
@@ -15,10 +18,17 @@ function validScope(ctx,scope){
   return scope==='group'&&['group','supergroup'].includes(ctx?.chat?.type)
     &&Number.isSafeInteger(ctx.chat.id)&&ctx.chat.id<0&&!ctx.tenant;
 }
-function keyboard(token,profileUrl,expanded=false){
-  const row=[callbackButton(expanded?'Ocultar':'Verificar',
+function keyboard(token,profileUrl,expanded=false,kind='caption'){
+  const toggle=callbackButton(expanded?'Ocultar':'Verificar',
     'vlp-profile:'+(expanded?'hide':'verify')+':'+token,
-    {decoration:DECORATION.sansBold,style:expanded?undefined:STYLE.success})];
+    {decoration:DECORATION.sansBold,style:expanded?undefined:STYLE.success});
+  // Text-first mode offers the card on demand. Once converted to an image,
+  // the same verification toggle and the permitted public profile link remain.
+  if(kind==='text')return {inline_keyboard:[[
+    callbackButton('Tarjeta','vlp-profile:card:'+token,{decoration:DECORATION.sansBold,style:STYLE.primary}),
+    toggle,
+  ]]};
+  const row=[toggle];
   // Telegram Bot API supports native success/primary styles. The client
   // chooses the exact theme shades. Fixed button labels only are decorated.
   if(profileUrl)row.push({text:buttonLabel('Perfil',{decoration:DECORATION.sansBold}),
@@ -33,7 +43,30 @@ function validText(text,kind){
   return typeof text==='string'&&text.length>0&&text.length<=(kind==='caption'?1024:4096);
 }
 
-function createProfileActions({authorizeGroup=async()=>null,now=Date.now,makeToken=()=>randomBytes(12).toString('base64url')}={}){
+/**
+ * Read only the name and public username already displayed in this exact,
+ * hash-bound bot message. No target lookup or stored identity is involved.
+ * Names in the native caption are sanitized single lines by textSelfProfile.
+ */
+function identityFromText(base,record){
+  const lines=base.split('\n');
+  const own=record.scope==='private';
+  if(lines[0]!== (own?'MI PERFIL PERSONAL':'FICHA DE ESTA COMUNIDAD')
+    ||!lines[1]?.startsWith('Nombre: ')||!lines[2]?.startsWith('Usuario: '))return null;
+  const name=lines[1].slice('Nombre: '.length),handle=lines[2].slice('Usuario: '.length);
+  if(!name||name.length>512)return null;
+  const username=handle.startsWith('@')&&/^[A-Za-z0-9_]{1,32}$/.test(handle.slice(1))?handle.slice(1):null;
+  if(!username&&handle!=='Sin nombre de usuario')return null;
+  if(username&&record.profileUrl!=='https://t.me/'+username)return null;
+  if(!username&&record.profileUrl!==(own?'tg://user?id='+String(record.requesterId):null))return null;
+  if(own&&lines[3]!=='ID de Telegram: '+String(record.requesterId))return null;
+  // The image needs only the already visible full name; don't infer a
+  // first/last split or pass another member's numeric ID to the renderer.
+  return {first_name:name,...(username?{username}:{}),...(own?{id:record.requesterId}:{})};
+}
+
+function createProfileActions({authorizeGroup=async()=>null,now=Date.now,makeToken=()=>randomBytes(12).toString('base64url'),
+  renderCard=renderSelfProfile,makeInput=buffer=>new InputFile(buffer,'perfil.jpg'),ownAvatar=getOwnAvatar}={}){
   // Bounded, expiring scope metadata: only the permitted visible profile
   // link, original text hash (not the name/caption), and exact message IDs.
   // No photos, identity history, user lists or external storage.
@@ -45,6 +78,7 @@ function createProfileActions({authorizeGroup=async()=>null,now=Date.now,makeTok
   }
   function prepare(ctx,user,options={}){
     const scope=options.groupRole?'group':'private';
+    const kind=options.kind==='text'?'text':'caption';
     if(!validScope(ctx,scope)||!validId(user?.id)||!validId(ctx.me?.id)||ctx.me.is_bot!==true
       ||(scope==='private'&&ctx.from.id!==user.id))return null;
     const token=makeToken();
@@ -53,12 +87,12 @@ function createProfileActions({authorizeGroup=async()=>null,now=Date.now,makeTok
     const profileUrl=username?'https://t.me/'+username
       :scope==='private'?'tg://user?id='+String(ctx.from.id):null;
     return {token,record:{scope,chatId:ctx.chat.id,requesterId:ctx.from.id,targetId:user.id,
-      botId:ctx.me.id,expires:now()+TTL,profileUrl},markup:keyboard(token,profileUrl)};
+      botId:ctx.me.id,expires:now()+TTL,profileUrl,kind},markup:keyboard(token,profileUrl,false,kind)};
   }
   function bind(ticket,sent,{kind,text}={}){
     if(!ticket||!Number.isSafeInteger(sent?.message_id)||sent.message_id<1
       ||sent.chat?.id!==ticket.record.chatId||ticket.record.expires<=now()
-      ||(sent.from&&sent.from.id!==ticket.record.botId)||!['text','caption'].includes(kind))return;
+      ||(sent.from&&sent.from.id!==ticket.record.botId)||!['text','caption'].includes(kind)||kind!==ticket.record.kind)return;
     // Telegram's returned text, if present, is the authoritative original.
     // Otherwise bind the exact text supplied by our command handler.
     const base=currentText(sent,kind)??text;
@@ -92,8 +126,10 @@ function createProfileActions({authorizeGroup=async()=>null,now=Date.now,makeTok
       ||message?.message_id!==record.messageId||record.scope==='private'&&record.targetId!==record.requesterId)
       return reply(ctx,invalid);
     if(record.busy)return reply(ctx,'Espera un momento e inténtalo de nuevo.');
+    const showCard=action==='card';
     const willExpand=action==='verify';
-    if(willExpand===record.expanded)
+    if(showCard&&record.kind!=='text')return reply(ctx,'La tarjeta ya se muestra en esta ficha.');
+    if(!showCard&&willExpand===record.expanded)
       return reply(ctx,'Esta ficha ya cambió. Usa el botón actual o abre /info de nuevo.');
     const original=currentText(message,record.kind);
     if(!validText(original,record.kind))return reply(ctx,'No se pudo comprobar el texto actual. Abre /info de nuevo.');
@@ -114,6 +150,35 @@ function createProfileActions({authorizeGroup=async()=>null,now=Date.now,makeTok
         if(!ROLES.has(role)||record.expires<=now())return reply(ctx,'No se pudo confirmar la membresía actual en este grupo.');
       }
       if(record.expires<=now())return reply(ctx,invalid);
+      if(showCard){
+        if(!validText(original,'caption'))return reply(ctx,'Esta ficha es demasiado extensa para mostrar como tarjeta.');
+        const identity=identityFromText(base,record);
+        if(!identity)return reply(ctx,'No se pudo comprobar la identidad visible. Abre /info de nuevo.');
+        try{
+          // Fetch only the invoking user's own visible avatar in their
+          // private chat; group cards never fetch a photo.
+          let avatar=null;
+          if(record.scope==='private'){try{avatar=await ownAvatar(ctx);}catch{}}
+          if(record.expires<=now())return reply(ctx,invalid);
+          const options=record.scope==='private'?{showOwnId:true,avatar}:{groupRole:role};
+          const image=await renderCard(identity,options);
+          if(!Buffer.isBuffer(image)||!image.length||image.length>120*1024)throw Error('Invalid card image');
+          if(record.expires<=now())return reply(ctx,invalid);
+          // Bot API supports editing this exact text message into media.
+          // Keep the visible native text as its caption without reformatting.
+          const result=await ctx.api.editMessageMedia(record.chatId,record.messageId,
+            {type:'photo',media:makeInput(image),caption:original},
+            {reply_markup:keyboard(token,record.profileUrl,record.expanded,'caption')});
+          if(result!==true&&(!result||result.message_id!==record.messageId||result.chat?.id!==record.chatId))
+            throw Error('Unexpected media edit result');
+          record.kind='caption';
+          return reply(ctx,'Tarjeta mostrada.',false);
+        }catch{
+          // No duplicate send or deletion after failure; text remains the
+          // safe accessible option (if the server did not apply the edit).
+          return reply(ctx,'No se pudo mostrar la tarjeta. Abre /info de nuevo si es necesario.');
+        }
+      }
       const suffix=willExpand?(record.scope==='group'
         ? '\n\nMEMBRESÍA ACTUAL\nEstado: Confirmada en este grupo.\nRol general: '+role+'.'
         : '\n\nVERIFICACIÓN DE COMUNIDAD\nNo se consultó un grupo en esta ficha privada.'):'';
@@ -121,7 +186,7 @@ function createProfileActions({authorizeGroup=async()=>null,now=Date.now,makeTok
       if(!validText(next,record.kind))return reply(ctx,'El texto de esta ficha es demasiado extenso para ampliar.');
       try{
         // Edit only the exact bot-created card bound above. Never delete.
-        await editExact(ctx,record,next,keyboard(token,record.profileUrl,willExpand));
+        await editExact(ctx,record,next,keyboard(token,record.profileUrl,willExpand,record.kind));
         record.expanded=willExpand;
         record.suffix=suffix;
         return reply(ctx,willExpand?'Información ampliada.':'Información colapsada.',false);

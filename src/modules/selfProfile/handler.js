@@ -66,7 +66,7 @@ async function renderAndSend(ctx,user,options,{render,makeInput,actions}){
   // Native Telegram text is the authoritative visible name. No font
   // substitutions, HTML interpolation or stylized identity in the caption.
   const text=textSelfProfile(user,options);
-  let ticket=actions?.prepare(ctx,user,options);
+  let ticket=actions?.prepare(ctx,user,{...options,kind:'caption'});
   try{
     const image=await render(user,options);
     const sent=await ctx.replyWithPhoto(makeInput(image),{
@@ -76,10 +76,19 @@ async function renderAndSend(ctx,user,options,{render,makeInput,actions}){
   }catch{
     // A failed image delivery/render falls back to the same native text and
     // freshly bound actions, never a raw error or a lost identity.
-    ticket=actions?.prepare(ctx,user,options);
+    ticket=actions?.prepare(ctx,user,{...options,kind:'text'});
     const sent=await ctx.reply(text,{protect_content:true,...(ticket?{reply_markup:ticket.markup}:{})});
     actions?.bind(ticket,sent,{kind:'text',text});
   }
+}
+
+// /info starts with native text; the bounded callback renders media only
+// after an explicit request and a fresh authorization check.
+async function sendTextCard(ctx,user,options,actions){
+  const text=textSelfProfile(user,options);
+  const ticket=actions?.prepare(ctx,user,{...options,kind:'text'});
+  const sent=await ctx.reply(text,{protect_content:true,...(ticket?{reply_markup:ticket.markup}:{})});
+  actions?.bind(ticket,sent,{kind:'text',text});
 }
 
 const makeFile = buffer => new InputFile(buffer, 'perfil.jpg');
@@ -104,14 +113,12 @@ function createHandler({ render = renderSelfProfile, makeInput = makeFile, ownAv
 // reputation, lists, sanctions, or new member data source.
 function createInfoHandler({ render = renderSelfProfile, makeInput = makeFile, ownAvatar = getOwnAvatar,
   registeredGroup = isRegisteredCommunity, allowGroupInfo = true,
-  actions = createProfileActions({authorizeGroup:(ctx,chatId,targetId)=>allowGroupInfo?authorizeCurrentGroup(ctx,chatId,targetId,registeredGroup):null}) } = {}) {
+  actions = createProfileActions({authorizeGroup:(ctx,chatId,targetId)=>allowGroupInfo?authorizeCurrentGroup(ctx,chatId,targetId,registeredGroup):null,renderCard:render,makeInput,ownAvatar}) } = {}) {
   return async function infoHandler(ctx) {
     if (hasArguments(ctx)) return ctx.reply(REPLY_ONLY);
     if (ownPrivateChat(ctx)) {
       if (ctx.message?.reply_to_message) return ctx.reply(PRIVATE_ONLY);
-      let avatar = null;
-      try { avatar = await ownAvatar(ctx); } catch {}
-      return renderAndSend(ctx, ctx.from, { showOwnId: true, avatar }, { render, makeInput, actions });
+      return sendTextCard(ctx,ctx.from,{showOwnId:true},actions);
     }
     if (!allowGroupInfo || !currentGroup(ctx) || !validUser(ctx?.from) || ctx.message?.sender_chat) {
       return ctx.reply(NO_ACCESS);
@@ -127,7 +134,7 @@ function createInfoHandler({ render = renderSelfProfile, makeInput = makeFile, o
     try { role=await authorizeCurrentGroup(ctx,chatId,target.id,registeredGroup); }
     catch { return ctx.reply(NO_ACCESS); }
     if(!role)return ctx.reply(NO_ACCESS);
-    return renderAndSend(ctx, target, { groupRole: role }, { render, makeInput, actions });
+    return sendTextCard(ctx,target,{groupRole:role},actions);
   };
 }
 

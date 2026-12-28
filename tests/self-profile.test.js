@@ -118,12 +118,17 @@ test('/miperfil rejects group, mismatched private chat, missing sender and bot',
   assert.equal(renderer.renders.length, 0);
 });
 
-test('private /info self card is received without DB or Telegram membership calls', async () => {
+test('private /info starts with native text and no avatar, render, DB or membership call', async () => {
   const renderer = fakeRenderer();
-  const { ctx, photos } = privateContext({ api: new Proxy({}, { get() { throw Error('No group probe'); } }) });
-  await createInfoHandler({ ...renderer, registeredGroup: async () => { throw Error('No DB probe'); } })(ctx);
-  assert.deepEqual(renderer.renders, [[SELF, {showOwnId:true, avatar:null}]]);
-  assert.equal(photos.length, 1);
+  const { ctx, photos, replies } = privateContext({ api: new Proxy({}, { get() { throw Error('No group probe'); } }) });
+  await createInfoHandler({ ...renderer, ownAvatar:async()=>{throw Error('No avatar on text');},
+    registeredGroup: async () => { throw Error('No DB probe'); } })(ctx);
+  assert.deepEqual(renderer.renders, []);
+  assert.equal(photos.length, 0);
+  assert.equal(replies[0].text,textSelfProfile(SELF,{showOwnId:true}));
+  assert.deepEqual(replies[0].options.reply_markup.inline_keyboard[0].map(x=>x.text),['𝗧𝗔𝗥𝗝𝗘𝗧𝗔','𝗩𝗘𝗥𝗜𝗙𝗜𝗖𝗔𝗥']);
+  assert.deepEqual(replies[0].options.reply_markup.inline_keyboard[0].map(x=>x.style),['primary','success']);
+  assert.equal(replies[0].options.protect_content,true);
 });
 
 test('/info rejects all supplied ID/@username and external/anonymous reply targets without lookup', async () => {
@@ -149,17 +154,18 @@ test('/info rejects all supplied ID/@username and external/anonymous reply targe
 
 test('registered group reply: admin, bot and target memberships checked in exact current chat, visible data only', async () => {
   const renderer = fakeRenderer(), ids = [];
-  const { ctx, reads, photos } = groupContext({}, {
+  const { ctx, reads, photos, replies } = groupContext({}, {
     [OTHER.id]: { user: { ...OTHER, first_name: 'Different name ignored', phone_number: 'private', id: OTHER.id }, status: 'restricted', is_member: true },
   });
   await createInfoHandler({ ...renderer, registeredGroup: async id => { ids.push(id); return true; } })(ctx);
   assert.deepEqual(ids, [CHAT]);
   assert.deepEqual(reads, [[CHAT, BOT.id], [CHAT, SELF.id], [CHAT, OTHER.id]]);
-  assert.deepEqual(renderer.renders, [[OTHER, { groupRole: 'Miembro' }]]);
-  assert.match(photos[0].options.caption, /esta comunidad/i);
-  assert.match(photos[0].options.caption,/Usuario: @alex_demo/);
-  assert.doesNotMatch(photos[0].options.caption,/ID de Telegram:|203/);
-  assert.equal(photos[0].options.protect_content, true);
+  assert.deepEqual(renderer.renders, []);
+  assert.equal(photos.length,0);
+  assert.match(replies[0].text, /esta comunidad/i);
+  assert.match(replies[0].text,/Usuario: @alex_demo/);
+  assert.doesNotMatch(replies[0].text,/ID de Telegram:|203/);
+  assert.equal(replies[0].options.protect_content,true);
 });
 
 test('non-admin cannot request another card, but may see own card as current member', async () => {
@@ -172,8 +178,9 @@ test('non-admin cannot request another card, but may see own card as current mem
   assert.equal(others.photos.length, 0);
   const self = groupContext({ message: { chat: { id: CHAT } } }, state);
   await info(self.ctx);
-  assert.deepEqual(renderer.renders, [[SELF, { groupRole: 'Miembro' }]]);
-  assert.equal(self.photos.length, 1);
+  assert.deepEqual(renderer.renders, []);
+  assert.equal(self.photos.length, 0);
+  assert.match(self.replies[0].text,/Rol en grupo: Miembro/);
 });
 
 test('unregistered group, subbot, missing bot rights, departed target or API failure fail closed', async () => {
@@ -222,11 +229,11 @@ test('real grammY dispatch intercepts /info before legacy registration, mock API
   const calls = [];
   bot.api.config.use(async (_prev, method, payload) => {
     calls.push(method);
-    assert.equal(method, 'sendPhoto');
+    assert.equal(method, 'sendMessage');
     assert.equal(payload.chat_id, SELF.id);
-    assert.match(payload.caption,/Nombre: Lucía Mendoza/);
-    assert.deepEqual(payload.reply_markup.inline_keyboard[0].map(x=>x.text),['𝗩𝗘𝗥𝗜𝗙𝗜𝗖𝗔𝗥','𝗣𝗘𝗥𝗙𝗜𝗟']);
-    assert.deepEqual(payload.reply_markup.inline_keyboard[0].map(x=>x.style),['success','primary']);
+    assert.match(payload.text,/Nombre: Lucía Mendoza/);
+    assert.deepEqual(payload.reply_markup.inline_keyboard[0].map(x=>x.text),['𝗧𝗔𝗥𝗝𝗘𝗧𝗔','𝗩𝗘𝗥𝗜𝗙𝗜𝗖𝗔𝗥']);
+    assert.deepEqual(payload.reply_markup.inline_keyboard[0].map(x=>x.style),['primary','success']);
     return { ok: true, result: { message_id: 1, date: 0, chat: { id: SELF.id, type: 'private' } } };
   });
   let legacy = 0;
@@ -238,7 +245,7 @@ test('real grammY dispatch intercepts /info before legacy registration, mock API
       from: SELF, text: '/info', entities: [{ type: 'bot_command', offset: 0, length: 5 }] },
   });
   assert.equal(legacy, 0);
-  assert.deepEqual(calls, ['sendPhoto']);
+  assert.deepEqual(calls, ['sendMessage']);
   for (const file of ['../src/index.js', '../src/core/botManager.js']) {
     const source = fs.readFileSync(path.join(__dirname, file), 'utf8');
     assert.ok(source.indexOf('selfProfileHandler.register(bot') < source.indexOf('infoHandler.register(bot'));
@@ -310,11 +317,12 @@ test('private commands pass only own avatar and ID to rendering; public group is
   await createInfoHandler(options)(priv.ctx);
   const group=groupContext();
   await createInfoHandler(options)(group.ctx);
-  assert.equal(avatarCalls,2);
-  assert.deepEqual(renderer.renders,[[SELF,{showOwnId:true,avatar:png}],
-    [SELF,{showOwnId:true,avatar:png}],[OTHER,{groupRole:'Miembro'}]]);
+  assert.equal(avatarCalls,1); // Only /miperfil image-first; /info defers.
+  assert.deepEqual(renderer.renders,[[SELF,{showOwnId:true,avatar:png}]]);
   assert.match(priv.photos[0].options.caption,/ID de Telegram: 101/);
-  assert.doesNotMatch(group.photos[0].options.caption,/203|ID de Telegram/);
+  assert.match(priv.replies[0].text,/ID de Telegram: 101/);
+  assert.doesNotMatch(group.replies[0].text,/203|ID de Telegram/);
+  assert.equal(group.photos.length,0);
   // Even accidental additional options cannot affect a group card.
   const a=await renderSelfProfile(OTHER,{groupRole:'Miembro'});
   const b=await renderSelfProfile(OTHER,{groupRole:'Miembro',showOwnId:true,avatar:png});
@@ -512,8 +520,8 @@ test('private fallback text retains two buttons and toggles same message without
   const {ctx,replies}=privateContext({reply:async function(text,options){replies.push({text,options});return {message_id:77,chat:{id:SELF.id},from:BOT,text};}});
   await createHandler({actions,render(){throw Error('image failed');}})(ctx);
   const row=replies[0].options.reply_markup.inline_keyboard[0];
-  assert.deepEqual(row.map(x=>x.text),['𝗩𝗘𝗥𝗜𝗙𝗜𝗖𝗔𝗥','𝗣𝗘𝗥𝗙𝗜𝗟']);
-  const token=row[0].callback_data.split(':')[2];
+  assert.deepEqual(row.map(x=>x.text),['𝗧𝗔𝗥𝗝𝗘𝗧𝗔','𝗩𝗘𝗥𝗜𝗙𝗜𝗖𝗔𝗥']);
+  const token=row[1].callback_data.split(':')[2];
   const api={async editMessageText(chat,id,text,options){edits.push([chat,id,text,options]);return true;}};
   const x=callbackContext({token,chatId:SELF.id,scope:'private',kind:'text',text:replies[0].text,api});
   await actions.handle(x.ctx);
@@ -537,15 +545,26 @@ test('failed edit cannot change action state or delete the message',async()=>{
   await actions.handle(good.ctx);assert.equal(applied,1);
 });
 
-test('real grammY mock transport passes button colors and edits same private card both ways',async()=>{
+
+test('real grammY mock transport starts text, converts same message to image, then expands and collapses',async()=>{
   const bot=new Bot('333:fixture',{botInfo:{...BOT,can_join_groups:true,can_read_all_group_messages:false,supports_inline_queries:false}});
   const calls=[];let card;
   bot.api.config.use(async(_prev,method,payload)=>{
     calls.push(method);
-    if(method==='sendPhoto'){
-      assert.deepEqual(payload.reply_markup.inline_keyboard[0].map(x=>x.style),['success','primary']);
+    if(method==='sendMessage'){
+      assert.deepEqual(payload.reply_markup.inline_keyboard[0].map(x=>x.style),['primary','success']);
+      assert.equal(payload.protect_content,true);
       card={message_id:77,date:1,chat:{id:SELF.id,type:'private',first_name:SELF.first_name},from:BOT,
-        caption:payload.caption,reply_markup:payload.reply_markup,photo:[{file_id:'fixture',file_unique_id:'fixture',width:600,height:580}]};
+        text:payload.text,reply_markup:payload.reply_markup};
+      return {ok:true,result:card};
+    }
+    if(method==='editMessageMedia'){
+      assert.equal(payload.chat_id,SELF.id);assert.equal(payload.message_id,77);
+      assert.equal(payload.media.type,'photo');assert.equal(payload.media.caption,card.text);
+      assert.deepEqual(payload.reply_markup.inline_keyboard[0].map(x=>x.style),['success','primary']);
+      const {text,...rest}=card;
+      card={...rest,caption:payload.media.caption,reply_markup:payload.reply_markup,
+        photo:[{file_id:'fixture',file_unique_id:'fixture',width:600,height:580}]};
       return {ok:true,result:card};
     }
     if(method==='editMessageCaption'){
@@ -559,17 +578,98 @@ test('real grammY mock transport passes button colors and edits same private car
   register(bot);
   await bot.handleUpdate({update_id:11,message:{message_id:2,date:1,chat:{id:SELF.id,type:'private',first_name:SELF.first_name},
     from:SELF,text:'/info',entities:[{type:'bot_command',offset:0,length:5}]}});
-  const base=card.caption,initial=card.reply_markup;
-  async function tap(i){
+  const base=card.text;
+  assert.deepEqual(card.reply_markup.inline_keyboard[0].map(x=>x.text),['𝗧𝗔𝗥𝗝𝗘𝗧𝗔','𝗩𝗘𝗥𝗜𝗙𝗜𝗖𝗔𝗥']);
+  async function tap(i,index=0){
     await bot.handleUpdate({update_id:i,callback_query:{id:'fixture-'+i,from:SELF,chat_instance:'fixture-chat',
-      message:card,data:card.reply_markup.inline_keyboard[0][0].callback_data}});
+      message:card,data:card.reply_markup.inline_keyboard[0][index].callback_data}});
   }
   await tap(12);
+  assert.equal(card.caption,base);
+  const imageInitial=card.reply_markup;
+  assert.deepEqual(imageInitial.inline_keyboard[0].map(x=>x.text),['𝗩𝗘𝗥𝗜𝗙𝗜𝗖𝗔𝗥','𝗣𝗘𝗥𝗙𝗜𝗟']);
+  await tap(13);
   assert.match(card.caption,/VERIFICACIÓN DE COMUNIDAD/);
   assert.equal(card.reply_markup.inline_keyboard[0][0].text,'𝗢𝗖𝗨𝗟𝗧𝗔𝗥');
   assert.equal(card.reply_markup.inline_keyboard[0][1].style,'primary');
-  await tap(13);
+  await tap(14);
   assert.equal(card.caption,base);
-  assert.deepEqual(card.reply_markup,initial);
-  assert.deepEqual(calls,['sendPhoto','editMessageCaption','answerCallbackQuery','editMessageCaption','answerCallbackQuery']);
+  assert.deepEqual(card.reply_markup,imageInitial);
+  assert.deepEqual(calls,['sendMessage','editMessageMedia','answerCallbackQuery','editMessageCaption','answerCallbackQuery','editMessageCaption','answerCallbackQuery']);
+});
+
+function bindText(actions,ticket,text=GROUP_CAPTION){
+  actions.bind(ticket,{message_id:77,chat:{id:ticket.record.chatId},from:BOT,text},{kind:'text',text});
+}
+test('on-demand group card uses only already visible native name and username, no target ID/avatar, and fresh group role',async()=>{
+  let checks=0;const renders=[],edits=[];
+  const actions=createProfileActions({
+    authorizeGroup:async(ctx,chat,target)=>{checks++;assert.deepEqual([ctx.from.id,chat,target],[SELF.id,CHAT,OTHER.id]);return 'Miembro';},
+    renderCard:async(user,options)=>{renders.push([user,options]);return Buffer.from([255,216,255]);},
+    makeInput:buffer=>buffer,ownAvatar:async()=>{throw Error('No group avatar');},
+  });
+  const ticket=actions.prepare(groupContext().ctx,OTHER,{groupRole:'Miembro',kind:'text'});
+  bindText(actions,ticket);
+  const api={async editMessageMedia(chat,id,media,options){edits.push([chat,id,media,options]);return {message_id:id,chat:{id:chat}};}};
+  const x=callbackContext({token:ticket.token,action:'card',kind:'text',text:GROUP_CAPTION,api});
+  await actions.handle(x.ctx);
+  assert.equal(checks,1);
+  assert.deepEqual(renders,[[{first_name:'Álex Torres',username:'alex_demo'},{groupRole:'Miembro'}]]);
+  assert.deepEqual(edits[0].slice(0,2),[CHAT,77]);
+  assert.equal(edits[0][2].caption,GROUP_CAPTION);
+  assert.deepEqual(edits[0][3].reply_markup.inline_keyboard[0].map(x=>x.text),['𝗩𝗘𝗥𝗜𝗙𝗜𝗖𝗔𝗥','𝗣𝗘𝗥𝗙𝗜𝗟']);
+  assert.equal(edits[0][3].reply_markup.inline_keyboard[0][1].url,'https://t.me/alex_demo');
+  assert.doesNotMatch(edits[0][2].caption,/ID de Telegram:|203/);
+});
+
+test('private text first fetches own avatar on TARJETA only and retains exact caption even after prior verify',async()=>{
+  let avatars=0,rendered=[],media=[];
+  const actions=createProfileActions({
+    authorizeGroup:async()=>{throw Error('No group query');},
+    ownAvatar:async(ctx)=>{avatars++;assert.equal(ctx.from.id,SELF.id);return Buffer.from('fixture');},
+    renderCard:async(user,options)=>{rendered.push([user,options]);return Buffer.from([255,216,255]);},
+    makeInput:v=>v
+  });
+  const ticket=actions.prepare(privateContext().ctx,SELF,{showOwnId:true,kind:'text'});
+  bindText(actions,ticket,PRIVATE_TEXT);
+  let expanded;
+  const api={
+    async editMessageText(chat,id,text,options){expanded=text;assert.equal(options.reply_markup.inline_keyboard[0][0].text,'𝗧𝗔𝗥𝗝𝗘𝗧𝗔');return true;},
+    async editMessageMedia(chat,id,data,options){media.push([chat,id,data,options]);return true;},
+    async editMessageCaption(){return true;}
+  };
+  const v=callbackContext({token:ticket.token,action:'verify',chatId:SELF.id,scope:'private',kind:'text',text:PRIVATE_TEXT,api});
+  await actions.handle(v.ctx);assert.equal(avatars,0);assert.equal(rendered.length,0);
+  const x=callbackContext({token:ticket.token,action:'card',chatId:SELF.id,scope:'private',kind:'text',text:expanded,api});
+  await actions.handle(x.ctx);assert.equal(avatars,1);
+  assert.deepEqual(rendered,[[{first_name:'Lucía Mendoza',username:'lucia_demo',id:SELF.id},{showOwnId:true,avatar:Buffer.from('fixture')}]]);
+  assert.equal(media[0][2].caption,expanded);
+  assert.deepEqual(media[0][3].reply_markup.inline_keyboard[0].map(x=>x.text),['𝗢𝗖𝗨𝗟𝗧𝗔𝗥','𝗣𝗘𝗥𝗙𝗜𝗟']);
+});
+
+test('unauthorized, expired, changed or failed card request never publishes new media or loses text',async()=>{
+  let clock=0,allow=true,renders=0,media=0;
+  const actions=createProfileActions({now:()=>clock,authorizeGroup:async()=>allow?'Miembro':null,
+    renderCard:async()=>{renders++;return Buffer.from([255,216,255]);},makeInput:v=>v});
+  const ticket=actions.prepare(groupContext().ctx,OTHER,{groupRole:'Miembro',kind:'text'});bindText(actions,ticket);
+  const api={async editMessageMedia(){media++;throw Error('unsupported');}};
+  for(const bad of [{actor:OTHER},{chatId:-999},{messageId:88},{author:SELF},{text:GROUP_CAPTION+' altered'}]){
+    const x=callbackContext({token:ticket.token,action:'card',kind:'text',text:GROUP_CAPTION,api,...bad});
+    await actions.handle(x.ctx);
+  }
+  assert.equal(renders,0);assert.equal(media,0);
+  allow=false;
+  const denied=callbackContext({token:ticket.token,action:'card',kind:'text',text:GROUP_CAPTION,api});
+  await actions.handle(denied.ctx);assert.equal(renders,0);assert.equal(media,0);
+  allow=true;
+  const failed=callbackContext({token:ticket.token,action:'card',kind:'text',text:GROUP_CAPTION,api});
+  await actions.handle(failed.ctx);assert.equal(renders,1);assert.equal(media,1);
+  assert.match(failed.alerts[0].text,/No se pudo mostrar/);
+  let verified=false;
+  const retry=callbackContext({token:ticket.token,action:'verify',kind:'text',text:GROUP_CAPTION,
+    api:{async editMessageText(){verified=true;return true;}}});
+  await actions.handle(retry.ctx);assert.equal(verified,true);
+  clock=3*60*1000+1;
+  const late=callbackContext({token:ticket.token,action:'card',kind:'text',text:GROUP_CAPTION,api});
+  await actions.handle(late.ctx);assert.equal(renders,1);assert.equal(media,1);
 });
