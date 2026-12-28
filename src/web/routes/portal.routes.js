@@ -21,7 +21,7 @@ async function authenticateSubBotAdmin(req, res, next) {
   const key = req.headers['x-admin-key'] || req.query.key || req.body?.admin_key;
 
   // 1. Clave Maestra Global
-  if (key && key === (config.ADMIN_KEY || 'vlp_master_key_99x_2026_sec')) {
+  if (config.ADMIN_KEY && key && key === config.ADMIN_KEY) {
     req.isAdmin = true;
     return next();
   }
@@ -91,7 +91,7 @@ router.post('/:slug/admin/login', async (req, res) => {
     }
 
     // Verificar si la clave es la Master Key de desarrollador
-    const isMasterKey = password === (config.ADMIN_KEY || 'vlp_master_key_99x_2026_sec');
+    const isMasterKey = !!config.ADMIN_KEY && password === config.ADMIN_KEY;
 
     // Verificar sesión en PostgreSQL / Redis
     const validSession = await panelHandler.validatePanelSession(numUserId, password, subBot.id);
@@ -103,7 +103,7 @@ router.post('/:slug/admin/login', async (req, res) => {
     const staff = await db.getStaffMember(numUserId, subBot.id);
     const isStaffAdmin = staff && (staff.role.includes('OWNER') || staff.role.includes('CO-OWNER'));
 
-    if (!isMasterKey && !validSession && !isOwner && !isGlobal && !isStaffAdmin) {
+    if ((!isMasterKey && !validSession) || (!isOwner && !isGlobal && !isStaffAdmin)) {
       return res.status(401).json({
         ok: false,
         error: 'Credenciales inválidas o no tienes rango de Owner en este sub-bot. Solicita tus claves en Telegram con /panel.',

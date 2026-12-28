@@ -170,9 +170,9 @@ function createWebApp(mainBot = null) {
   app.post(`${apiPrefix}/auth-owner`, async (req, res) => {
     try {
       const { key, telegramId } = req.body;
-      const expectedKey = config.ADMIN_KEY || 'vlp_master_key_99x_2026_sec';
+      const expectedKey = config.ADMIN_KEY;
 
-      if (!key || key !== expectedKey) {
+      if (!expectedKey || !key || key !== expectedKey) {
         return res.status(401).json({ ok: false, error: 'Clave de seguridad incorrecta.' });
       }
 

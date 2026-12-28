@@ -7,6 +7,8 @@ const { escapeHtml, getSuperscriptDate } = require('../../utils/formatting');
 const { InlineKeyboard } = require('grammy');
 const { isGlobalOwner, DEFAULT_COMMUNITY_NAME } = require('../../utils/tenantContext');
 const { toMathBold } = require('../../utils/aesthetic');
+const { heading, sectionTitle, buttonLabel, DECORATION } = require('../../utils/communityStyle');
+const adminLabel = text => buttonLabel(text, { decoration: DECORATION.sansBold });
 
 // ══════════════════════════════════════════════════════════
 // ⟡ Módulo: Suite de Moderación & Panel de Control Group Help
@@ -212,60 +214,97 @@ const PANEL_CATEGORIES = {
 // ══════════════════════════════════════════════════════════
 
 function renderGroupHelpMainMenu(groupTitle, chatId, firstName, isPrivate = false) {
-  const gTitle = escapeHtml(groupTitle || 'Comunidad Oficial');
-  const user = escapeHtml(firstName || 'Operador');
-  const dateFormatted = getSuperscriptDate();
-
-  return (
-    `⟡ <b>[PANEL DE CONTROL CENTRAL]</b> ⊱ <code>AJUSTES & SEGURIDAD</code> ⊰\n` +
-    `══════\n` +
-    `▸ <b>Grupo:</b> <b>${gTitle}</b>\n` +
-    `▸ <b>Chat ID:</b> <code>${chatId}</code>\n` +
-    `▸ <b>Operador:</b> <b>${user}</b>\n` +
-    `▸ <b>Estado del Sistema:</b> <code>[ ACTIVO ]</code>\n` +
-    `══════\n\n` +
-    `Selecciona un apartado para configurar las herramientas en tiempo real:\n\n` +
-    `• <b>Bloqueos:</b> Links, reenvíos, stickers, audios, videos y bots.\n` +
-    `• <b>Anti-Flood:</b> Ráfagas de spam, límites y tiempos de silencio.\n` +
-    `• <b>Bienvenida:</b> Mensaje automático, captcha y auto-borrado.\n` +
-    `• <b>Modo Noche:</b> Horario de silencio programado automático.\n` +
-    `• <b>Warns:</b> Límite disciplinario y sanción automática.\n` +
-    `• <b>Limpieza:</b> Borrado de uniones/salidas y comandos.\n` +
-    `• <b>Censor & Notas:</b> Palabras prohibidas y auto-respuestas #tags.\n\n` +
-    `──────\n` +
-    `${dateFormatted}`
-  );
+  const title = escapeHtml(groupTitle || 'Comunidad oficial');
+  const name = escapeHtml(firstName || 'Administrador');
+  const privacy = isPrivate
+    ? 'Estás en el panel privado. Solo verás las comunidades que puedes administrar.'
+    : 'Puedes abrir el bot en privado y escribir /panel para continuar.';
+  return [
+    '✦ ' + heading('Panel de administración', { decoration: DECORATION.sansBoldItalic }),
+    '━━━━━━━━━━━━━━━━━━',
+    `<b>Comunidad</b> · ${title}`,
+    `<b>Administrador</b> · ${name}`,
+    '',
+    '🛡 ' + sectionTitle('Protección', { decoration: DECORATION.smallCaps }),
+    'Permisos del grupo, seguridad contra spam y acciones disciplinarias.',
+    '',
+    '🤝 ' + sectionTitle('Comunidad', { decoration: DECORATION.smallCaps }),
+    'Bienvenida, horario, limpieza y notas. Para editar el logo, usa /logo en el grupo.',
+    '',
+    '⚙ ' + sectionTitle('Configuración', { decoration: DECORATION.smallCaps }),
+    'Filtros, enlaces permitidos, asistente y estado.',
+    '',
+    `<i>${privacy}</i>`,
+  ].join('\n');
 }
 
 function getGroupHelpMainKeyboard(chatId, isPrivate = false, botUsername = 'ventas_libres_peru_Bot') {
   const kb = new InlineKeyboard()
-    .text(`❖ ${toMathBold('Bloqueos / Locks')}`, `gh_sub:${chatId}:locks`).primary()
-    .text(`⚡ ${toMathBold('Anti-Flood')}`, `gh_sub:${chatId}:flood`).primary()
-    .row()
-    .text(`❖ ${toMathBold('Bienvenida & Captcha')}`, `gh_sub:${chatId}:welcome`).primary()
-    .text(`✧ ${toMathBold('Modo Noche')}`, `gh_sub:${chatId}:night`).primary()
-    .row()
-    .text(`❖ ${toMathBold('Sanciones & Warns')}`, `gh_sub:${chatId}:warns`).primary()
-    .text(`✧ ${toMathBold('Clean Service')}`, `gh_sub:${chatId}:clean`).primary()
-    .row()
-    .text(`❖ ${toMathBold('Filtro Palabras')}`, `gh_sub:${chatId}:censor`).primary()
-    .text(`✦ ${toMathBold('Notas & #Tags')}`, `gh_sub:${chatId}:notes`).primary()
-    .row()
-    .text(`❖ ${toMathBold('Whitelist URLs')}`, `gh_sub:${chatId}:whitelist`).primary()
-    .text(`⚡ ${toMathBold('Asistente IA')}`, `gh_sub:${chatId}:ai`).primary()
-    .row()
-    .text(`◈ ${toMathBold('Juegos & Quizz')}`, `gh_sub:${chatId}:quizz`).primary()
-    .text(`⟡ ${toMathBold('Diagnóstico / Estado')}`, `gh_sub:${chatId}:status`).success()
-    .text(`❖ ${toMathBold('Catálogo de Comandos')}`, `gh_sub:${chatId}:commands`).primary();
-
-  if (!isPrivate) {
-    kb.url(`▸ ${toMathBold('Abrir en Privado')}`, `https://t.me/${botUsername}?start=panel_${chatId}`);
+    .text(adminLabel('🛡 Protección'), `gh_sub:${chatId}:protection`).primary().row()
+    .text(adminLabel('🤝 Comunidad'), `gh_sub:${chatId}:community`).primary().row()
+    .text(adminLabel('⚙ Configuración'), `gh_sub:${chatId}:configuration`).primary().row()
+    .text(adminLabel('Estado del grupo'), `gh_sub:${chatId}:status`).success()
+    .text(adminLabel('Guía de comandos'), `gh_sub:${chatId}:commands`).row();
+  if (isPrivate) {
+    kb.text(adminLabel('Cambiar comunidad'), 'gh_group_picker').row();
   } else {
-    kb.text(`❖ ${toMathBold('Cambiar de Grupo')}`, 'gh_group_picker');
+    kb.url(adminLabel('Abrir bot en privado'), `https://t.me/${botUsername}`).row();
   }
+  return kb.text(adminLabel('Cerrar panel'), 'panel_close').danger();
+}
 
-  kb.row().text(`✕ ${toMathBold('Cerrar Panel')}`, 'panel_close').danger();
-  return kb;
+const ADMIN_SECTIONS = {
+  protection: {
+    title: '🛡 PROTECCIÓN',
+    description: 'Administra las opciones de protección de la comunidad.',
+    buttons: [['Permisos de contenido', 'locks'], ['Protección antispam', 'flood'], ['Advertencias', 'warns']],
+  },
+  community: {
+    title: '🤝 COMUNIDAD',
+    description: 'Personaliza la experiencia de los miembros y el orden del grupo.',
+    buttons: [['Bienvenida y verificación', 'welcome'], ['Horario de silencio', 'night'], ['Limpieza de mensajes', 'clean'], ['Notas del grupo', 'notes']],
+  },
+  configuration: {
+    title: '⚙ CONFIGURACIÓN',
+    description: 'Revisa las opciones y herramientas disponibles.',
+    buttons: [['Filtros de palabras', 'censor'], ['Enlaces permitidos', 'whitelist'], ['Asistente', 'ai']],
+  },
+};
+
+function getAdminSection(chatId, section) {
+  const item = ADMIN_SECTIONS[section];
+  if (!item) return null;
+  const kb = new InlineKeyboard();
+  for (const [label, key] of item.buttons) kb.text(adminLabel(label), `gh_sub:${chatId}:${key}`).row();
+  kb.text(adminLabel('‹ Inicio'), `gh_main:${chatId}`).primary().text(adminLabel('Cerrar'), 'panel_close').danger();
+  return {
+    text: `${heading(item.title, { decoration: DECORATION.sansBoldItalic })}\n━━━━━━━━━━━━━━━━━━\n\n${item.description}\n\nSelecciona una opción.`,
+    keyboard: kb,
+  };
+}
+
+function formatPicker(groups, page = 0, firstName = 'Administrador') {
+  const perPage = 6;
+  const pages = Math.max(1, Math.ceil(groups.length / perPage));
+  const currentPage = Math.min(Math.max(0, page), pages - 1);
+  const text = [
+    '✦ ' + heading('Elige una comunidad', { decoration: DECORATION.sansBoldItalic }),
+    '━━━━━━━━━━━━━━━━━━',
+    '',
+    `Hola, <b>${escapeHtml(firstName)}</b>.`,
+    groups.length ? `${groups.length} comunidades disponibles · Página ${currentPage + 1}/${pages}` : 'No hay comunidades disponibles para tu cuenta.',
+    '',
+    groups.length ? 'Selecciona la comunidad que deseas administrar.' : 'Pide a un administrador que revise tu acceso.',
+  ].join('\n');
+  const kb = new InlineKeyboard();
+  for (const g of groups.slice(currentPage * perPage, (currentPage + 1) * perPage)) {
+    kb.text(String(g.chat_title || g.title || 'Comunidad').slice(0, 56), `gh_main:${g.chat_id}`).row();
+  }
+  if (currentPage > 0) kb.text(adminLabel('‹ Anterior'), `gh_group_picker:${currentPage - 1}`);
+  if (currentPage + 1 < pages) kb.text(adminLabel('Siguiente ›'), `gh_group_picker:${currentPage + 1}`);
+  if (pages > 1) kb.row();
+  kb.text(adminLabel('Cerrar'), 'panel_close').danger();
+  return { text, keyboard: kb };
 }
 
 // ── Sub-Panel 1: Bloqueos & Locks ──
@@ -310,8 +349,8 @@ function getLocksKeyboard(chatId, locks) {
     .text(`✓ ${toMathBold('Permitir Todo')}`, `gh_lock_all:${chatId}:unlock`).success()
     .text(`✗ ${toMathBold('Bloquear Todo')}`, `gh_lock_all:${chatId}:lock`).danger()
     .row()
-    .text(`◄ ${toMathBold('Volver')}`, `gh_main:${chatId}`).primary()
-    .text(`✕ ${toMathBold('Cerrar')}`, 'panel_close').danger();
+    .text(adminLabel('‹ Inicio'), `gh_main:${chatId}`).primary()
+    .text(adminLabel('Cerrar'), 'panel_close').danger();
 }
 
 // ── Sub-Panel 2: Anti-Flood ──
@@ -349,8 +388,8 @@ function getFloodKeyboard(chatId, sec) {
     .text(`❖ Sanción: ${sec.anti_flood_action} ↺`, `gh_flood_act:${chatId}`).primary()
     .text(`✧ Silencio: ${sec.anti_flood_mute_time || '1h'} ↺`, `gh_flood_dur:${chatId}`).primary()
     .row()
-    .text(`◄ ${toMathBold('Volver')}`, `gh_main:${chatId}`).primary()
-    .text(`✕ ${toMathBold('Cerrar')}`, 'panel_close').danger();
+    .text(adminLabel('‹ Inicio'), `gh_main:${chatId}`).primary()
+    .text(adminLabel('Cerrar'), 'panel_close').danger();
 }
 
 // ── Sub-Panel 3: Bienvenida & Captcha ──
@@ -391,8 +430,8 @@ function getWelcomeKeyboard(chatId, sec) {
     .row()
     .text(`▸ Previsualizar Bienvenida`, `gh_wel_prev:${chatId}`).primary()
     .row()
-    .text(`◄ ${toMathBold('Volver')}`, `gh_main:${chatId}`).primary()
-    .text(`✕ ${toMathBold('Cerrar')}`, 'panel_close').danger();
+    .text(adminLabel('‹ Inicio'), `gh_main:${chatId}`).primary()
+    .text(adminLabel('Cerrar'), 'panel_close').danger();
 }
 
 // ── Sub-Panel 4: Modo Noche (Night Mode) ──
@@ -422,8 +461,8 @@ function getNightKeyboard(chatId, sec) {
     .row()
     .text(`▸ Preset: 01:00 - 08:00`, `gh_night_pre:${chatId}:01-08`)
     .row()
-    .text(`◄ ${toMathBold('Volver')}`, `gh_main:${chatId}`).primary()
-    .text(`✕ ${toMathBold('Cerrar')}`, 'panel_close').danger();
+    .text(adminLabel('‹ Inicio'), `gh_main:${chatId}`).primary()
+    .text(adminLabel('Cerrar'), 'panel_close').danger();
 }
 
 // ── Sub-Panel 5: Sanciones & Warns ──
@@ -453,8 +492,8 @@ function getWarnsKeyboard(chatId, sec) {
     .row()
     .text(`✗ ${toMathBold('Resetear Warns del Grupo')}`, `gh_warn_reset:${chatId}`).danger()
     .row()
-    .text(`◄ ${toMathBold('Volver')}`, `gh_main:${chatId}`).primary()
-    .text(`✕ ${toMathBold('Cerrar')}`, 'panel_close').danger();
+    .text(adminLabel('‹ Inicio'), `gh_main:${chatId}`).primary()
+    .text(adminLabel('Cerrar'), 'panel_close').danger();
 }
 
 // ── Sub-Panel 6: Clean Service ──
@@ -486,8 +525,8 @@ function getCleanKeyboard(chatId, sec) {
     .row()
     .text(`⚡ Auto-Borrar Comandos: ${cmdText}`, `gh_clean_cmd:${chatId}`).primary()
     .row()
-    .text(`◄ ${toMathBold('Volver')}`, `gh_main:${chatId}`).primary()
-    .text(`✕ ${toMathBold('Cerrar')}`, 'panel_close').danger();
+    .text(adminLabel('‹ Inicio'), `gh_main:${chatId}`).primary()
+    .text(adminLabel('Cerrar'), 'panel_close').danger();
 }
 
 // ── Sub-Panel 7: Censor & Filtro de Palabras ──
@@ -519,8 +558,8 @@ function getCensorKeyboard(chatId, sec) {
     .row()
     .text(`✦ Acción: ${sec.censor_action || 'WARN'} ↺`, `gh_censor_act:${chatId}`).primary()
     .row()
-    .text(`◄ ${toMathBold('Volver')}`, `gh_main:${chatId}`).primary()
-    .text(`✕ ${toMathBold('Cerrar')}`, 'panel_close').danger();
+    .text(adminLabel('‹ Inicio'), `gh_main:${chatId}`).primary()
+    .text(adminLabel('Cerrar'), 'panel_close').danger();
 }
 
 // ── Sub-Panel 8: Notas & #Tags ──
@@ -559,8 +598,8 @@ function getNotesKeyboard(chatId, notes = []) {
       }
     }
   }
-  kb.text(`◄ ${toMathBold('Volver')}`, `gh_main:${chatId}`).primary()
-    .text(`✕ ${toMathBold('Cerrar')}`, 'panel_close').danger();
+  kb.text(adminLabel('‹ Inicio'), `gh_main:${chatId}`).primary()
+    .text(adminLabel('Cerrar'), 'panel_close').danger();
   return kb;
 }
 
@@ -590,8 +629,8 @@ function getWhitelistKeyboard(chatId) {
     .row()
     .text(`+ Añadir youtube.com`, `gh_wl_add:${chatId}:youtube.com`).primary()
     .row()
-    .text(`◄ ${toMathBold('Volver')}`, `gh_main:${chatId}`).primary()
-    .text(`✕ ${toMathBold('Cerrar')}`, 'panel_close').danger();
+    .text(adminLabel('‹ Inicio'), `gh_main:${chatId}`).primary()
+    .text(adminLabel('Cerrar'), 'panel_close').danger();
 }
 
 // ── Sub-Panel 9.5: Control & Configuración de Asistente IA ──
@@ -638,51 +677,8 @@ function getAiKeyboard(chatId, sec) {
     .row()
     .text(`« Limpiar Memoria Grupo »`, `gh_ai_clear:${chatId}`)
     .row()
-    .text(`◄ ${toMathBold('Volver')}`, `gh_main:${chatId}`).primary()
-    .text(`✕ ${toMathBold('Cerrar')}`, 'panel_close').danger();
-}
-
-// ── Sub-Panel 9.6: Juegos & Quizz Automático con Recompensas ──
-function renderQuizMenu(chatId, settings, stock) {
-  const dateFormatted = getSuperscriptDate();
-  const qOn = settings.enabled === true;
-  const statusBadge = qOn ? '[ ✓ ACTIVADO ]' : '[ ✗ APAGADO ]';
-  const interval = settings.interval_minutes || 5;
-
-  return (
-    `◈ <b>[CONFIGURACIÓN DE JUEGOS & QUIZZ]</b>\n` +
-    `──────\n\n` +
-    `• <b>Estado:</b> <b>${statusBadge}</b>\n` +
-    `• <b>Intervalo:</b> <code>Cada ${interval} min</code>\n` +
-    `• <b>Stock disponible:</b> <code>${stock.total} cuentas</code>\n` +
-    `  ↳ Prime: <code>${stock.primeVideo}</code> | YouTube: <code>${stock.youtube}</code>\n\n` +
-    `──────\n` +
-    `⟡ <i>Comandos: <code>/quizzon</code>, <code>/quizzoff</code>, <code>/quizz</code>, <code>/stock</code></i>\n` +
-    `${dateFormatted}`
-  );
-}
-
-function getQuizKeyboard(chatId, settings) {
-  const qOn = settings.enabled === true;
-  const interval = settings.interval_minutes || 5;
-
-  const kb = new InlineKeyboard()
-    .text(`${qOn ? '✗ Detener Quizz' : '✓ Iniciar Quizz'}`, `gh_qz_tog:${chatId}`)
-    .text(`⚡ Lanzar Ahora`, `gh_qz_now:${chatId}`)
-    .row()
-    .text(`⏱️ Intervalo:`, 'gh_qz_noop')
-    .text(interval === 2 ? '• 2m •' : '2m', `gh_qz_int:${chatId}:2`)
-    .text(interval === 5 ? '• 5m •' : '5m', `gh_qz_int:${chatId}:5`)
-    .text(interval === 10 ? '• 10m •' : '10m', `gh_qz_int:${chatId}:10`)
-    .text(interval === 15 ? '• 15m •' : '15m', `gh_qz_int:${chatId}:15`)
-    .text(interval === 30 ? '• 30m •' : '30m', `gh_qz_int:${chatId}:30`)
-    .row()
-    .text(`◈ Ver Stock Detallado ◈`, `gh_qz_stock:${chatId}`)
-    .row()
-    .text(`◄ ${toMathBold('Volver')}`, `gh_main:${chatId}`).primary()
-    .text(`✕ ${toMathBold('Cerrar')}`, 'panel_close').danger();
-
-  return kb;
+    .text(adminLabel('‹ Inicio'), `gh_main:${chatId}`).primary()
+    .text(adminLabel('Cerrar'), 'panel_close').danger();
 }
 
 // ── Sub-Panel 10: Diagnóstico / Auditoría en 1 Clic ──
@@ -745,9 +741,41 @@ async function isStaffOrAdmin(ctx, targetChatId = null) {
 // ⟡ Registro de Comandos y Callbacks de GrammY
 // ══════════════════════════════════════════════════════════
 
+async function accessibleGroups(ctx) {
+  try {
+    const tenantId = ctx.tenant?.id || null;
+    const groups = await db.getAllGroups(tenantId);
+    if (!Array.isArray(groups)) return [];
+    const eligible = groups.filter(g => Number.isSafeInteger(Number(g.chat_id)) && Number(g.chat_id) < 0 && g.type !== 'channel' && (g.tenant_id == null ? tenantId == null : String(g.tenant_id) === String(tenantId)));
+    const checks = await Promise.all(eligible.map(async g => await isStaffOrAdmin(ctx, Number(g.chat_id)) ? g : null));
+    return checks.filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+async function canManageGroup(ctx, chatId) {
+  if (!Number.isSafeInteger(chatId) || chatId >= 0) return false;
+  if (ctx.chat?.type === 'private') {
+    return (await accessibleGroups(ctx)).some(g => Number(g.chat_id) === chatId);
+  }
+  if (!['group', 'supergroup'].includes(ctx.chat?.type) || Number(ctx.chat.id) !== chatId) return false;
+  return isStaffOrAdmin(ctx, chatId);
+}
+
 function register(bot) {
+  // Each group-scoped navigation or settings callback must authorize the selected group.
+  function groupCallback(trigger, handler, targetIndex = 1) {
+    return bot.callbackQuery(trigger, async (ctx) => {
+      if (!(await canManageGroup(ctx, Number(ctx.match?.[targetIndex])))) {
+        return ctx.answerCallbackQuery({ text: 'No tienes permiso para administrar esta comunidad.', show_alert: true });
+      }
+      return handler(ctx);
+    });
+  }
+
   // ── Comando Principal /panel & Alias: Group Help Hub ──
-  bot.command(['panel', 'settings', 'config', 'ajustes', 'comandos', 'menu_comandos', 'cmd'], async (ctx) => {
+  bot.command(['panel', 'paneladmin', 'adminpanel', 'settings', 'config', 'ajustes', 'comandos', 'menu_comandos', 'cmd'], async (ctx) => {
     try {
       const isGroup = ctx.chat.type === 'group' || ctx.chat.type === 'supergroup';
       const firstName = ctx.from.first_name || 'Operador';
@@ -777,51 +805,24 @@ function register(bot) {
         return;
       }
 
-      // Caso 2: Invocado en Privado (DM) -> Selector Remoto de Grupos
-      const tenantId = ctx.tenant?.id || null;
-      let groups = [];
-      try {
-        groups = await db.getAllGroups(tenantId);
-      } catch {}
-
-      if (!Array.isArray(groups) || groups.length === 0) {
-        const defaultChatId = config.ESCROW_GROUP_ID || -1003538147715;
-        const text = renderGroupHelpMainMenu('Comunidad Principal VLP', defaultChatId, firstName, true);
-        const kb = getGroupHelpMainKeyboard(defaultChatId, true, botUsername);
-        return await ctx.reply(text, { parse_mode: 'HTML', reply_markup: kb });
-      }
-
-      // Si solo hay un grupo gestionado, abrirlo directamente
+      if (ctx.chat?.type !== 'private') return;
+      const groups = await accessibleGroups(ctx);
       if (groups.length === 1) {
-        const grp = groups[0];
-        const text = renderGroupHelpMainMenu(grp.chat_title || 'Comunidad Oficial', grp.chat_id, firstName, true);
-        const kb = getGroupHelpMainKeyboard(grp.chat_id, true, botUsername);
-        return await ctx.reply(text, { parse_mode: 'HTML', reply_markup: kb });
+        const g = groups[0];
+        return ctx.reply(renderGroupHelpMainMenu(g.chat_title || g.title, g.chat_id, firstName, true), {
+          parse_mode: 'HTML', reply_markup: getGroupHelpMainKeyboard(g.chat_id, true, botUsername),
+        });
       }
 
-      // Selector de múltiples grupos
-      let selectorText =
-        `⟡ <b>[PANEL DE CONTROL CENTRAL]</b> ⊱ <code>SELECCIÓN DE GRUPO</code> ⊰\n` +
-        `══════\n` +
-        `Hola, <b>${escapeHtml(firstName)}</b>. Selecciona la comunidad que deseas administrar remotamente:\n\n`;
-
-      const kb = new InlineKeyboard();
-      for (const g of groups.slice(0, 8)) {
-        selectorText += `• <b>${escapeHtml(g.chat_title || 'Grupo')}</b> (<code>${g.chat_id}</code>)\n`;
-        kb.text(`❖ ${g.chat_title || 'Grupo'}`, `gh_main:${g.chat_id}`).row();
-      }
-      kb.text(`❖ Catálogo de Comandos`, `gh_sub:${groups[0].chat_id}:commands`).primary().row();
-      kb.text(`✕ Cerrar`, 'panel_close').danger();
-
-      selectorText += `\n──────\n${getSuperscriptDate()}`;
-      await ctx.reply(selectorText, { parse_mode: 'HTML', reply_markup: kb });
+      const screen = formatPicker(groups, 0, firstName);
+      await ctx.reply(screen.text, { parse_mode: 'HTML', reply_markup: screen.keyboard });
     } catch (err) {
       console.error('⟡ Error en comando /panel Group Help:', err.message);
     }
   });
 
   // ── Navegación al Menú Principal de un Grupo (gh_main:<chatId>) ──
-  bot.callbackQuery(/^gh_main:(-?\d+)$/, async (ctx) => {
+  groupCallback(/^gh_main:(-?\d+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const authorized = await isStaffOrAdmin(ctx, chatId);
@@ -854,33 +855,22 @@ function register(bot) {
   });
 
   // ── Selector de Grupos Remoto (gh_group_picker) ──
-  bot.callbackQuery('gh_group_picker', async (ctx) => {
+  bot.callbackQuery(/^gh_group_picker(?::(\d+))?$/, async (ctx) => {
     try {
-      await ctx.answerCallbackQuery();
-      const tenantId = ctx.tenant?.id || null;
-      const groups = await db.getAllGroups(tenantId);
-
-      let selectorText =
-        `⟡ <b>[PANEL DE CONTROL CENTRAL]</b> ⊱ <code>SELECCIÓN DE GRUPO</code> ⊰\n` +
-        `══════\n` +
-        `Selecciona la comunidad que deseas administrar remotamente:\n\n`;
-
-      const kb = new InlineKeyboard();
-      for (const g of (groups || []).slice(0, 8)) {
-        selectorText += `• <b>${escapeHtml(g.chat_title || 'Grupo')}</b> (<code>${g.chat_id}</code>)\n`;
-        kb.text(`❖ ${g.chat_title || 'Grupo'}`, `gh_main:${g.chat_id}`).row();
+      if (ctx.chat?.type !== 'private') {
+        return ctx.answerCallbackQuery({ text: 'Abre el panel en privado.', show_alert: true });
       }
-      kb.text(`✕ Cerrar`, 'panel_close').danger();
-
-      selectorText += `\n──────\n${getSuperscriptDate()}`;
-      await ctx.editMessageText(selectorText, { parse_mode: 'HTML', reply_markup: kb });
-    } catch (err) {
-      console.warn('⟡ Error en gh_group_picker:', err.message);
+      const groups = await accessibleGroups(ctx);
+      const screen = formatPicker(groups, Number(ctx.match?.[1] || 0), ctx.from?.first_name);
+      await ctx.answerCallbackQuery();
+      await ctx.editMessageText(screen.text, { parse_mode: 'HTML', reply_markup: screen.keyboard });
+    } catch {
+      await ctx.answerCallbackQuery({ text: 'No se pudo cargar la lista. Vuelve a abrir /panel.' }).catch(() => {});
     }
   });
 
   // ── Router de Sub-Paneles (gh_sub:<chatId>:<section>) ──
-  bot.callbackQuery(/^gh_sub:(-?\d+):([a-z_]+)$/, async (ctx) => {
+  groupCallback(/^gh_sub:(-?\d+):([a-z_]+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const section = ctx.match[2];
@@ -890,6 +880,11 @@ function register(bot) {
       }
 
       await ctx.answerCallbackQuery();
+
+      const navigation = getAdminSection(chatId, section);
+      if (navigation) {
+        return ctx.editMessageText(navigation.text, { parse_mode: 'HTML', reply_markup: navigation.keyboard });
+      }
 
       if (section === 'locks') {
         const locks = await db.getGroupLocksSettings(chatId);
@@ -972,15 +967,6 @@ function register(bot) {
         });
       }
 
-      if (section === 'quizz') {
-        const settings = await db.getQuizSettings(chatId);
-        const stock = await db.getAvailableRewardsCount();
-        return await ctx.editMessageText(renderQuizMenu(chatId, settings, stock), {
-          parse_mode: 'HTML',
-          reply_markup: getQuizKeyboard(chatId, settings),
-        });
-      }
-
       if (section === 'status') {
         const sec = await db.getGroupSecuritySettings(chatId);
         const locks = await db.getGroupLocksSettings(chatId);
@@ -990,8 +976,8 @@ function register(bot) {
           if (chat?.title) groupTitle = chat.title;
         } catch {}
         const kb = new InlineKeyboard()
-          .text(`◄ ${toMathBold('Volver')}`, `gh_main:${chatId}`).primary()
-          .text(`✕ ${toMathBold('Cerrar')}`, 'panel_close').danger();
+          .text(adminLabel('‹ Inicio'), `gh_main:${chatId}`).primary()
+          .text(adminLabel('Cerrar'), 'panel_close').danger();
         return await ctx.editMessageText(renderStatusAudit(chatId, groupTitle, sec, locks), {
           parse_mode: 'HTML',
           reply_markup: kb,
@@ -1030,13 +1016,16 @@ function register(bot) {
 
         return await ctx.editMessageText(cmdText, { parse_mode: 'HTML', reply_markup: kb });
       }
+      return ctx.editMessageText('Esta sección ya no está disponible. Vuelve al inicio del panel.', {
+        reply_markup: new InlineKeyboard().text(adminLabel('‹ Inicio'), `gh_main:${chatId}`),
+      });
     } catch (err) {
       console.warn('⟡ Error en sub-panel router:', err.message);
     }
   });
 
   // ── Toggle Individual de Locks (gh_tog_lock:<chatId>:<lockKey>) ──
-  bot.callbackQuery(/^gh_tog_lock:(-?\d+):([a-z_]+)$/, async (ctx) => {
+  groupCallback(/^gh_tog_lock:(-?\d+):([a-z_]+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const lockKey = ctx.match[2];
@@ -1059,7 +1048,7 @@ function register(bot) {
   });
 
   // ── Bloquear / Desbloquear Todo en Locks (gh_lock_all:<chatId>:<lock|unlock>) ──
-  bot.callbackQuery(/^gh_lock_all:(-?\d+):(lock|unlock)$/, async (ctx) => {
+  groupCallback(/^gh_lock_all:(-?\d+):(lock|unlock)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const action = ctx.match[2];
@@ -1086,7 +1075,7 @@ function register(bot) {
   });
 
   // ── Acciones de Anti-Flood ──
-  bot.callbackQuery(/^gh_flood_tog:(-?\d+)$/, async (ctx) => {
+  groupCallback(/^gh_flood_tog:(-?\d+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const authorized = await isStaffOrAdmin(ctx, chatId);
@@ -1104,7 +1093,7 @@ function register(bot) {
     } catch (err) {}
   });
 
-  bot.callbackQuery(/^gh_flood_mlim:(-?\d+):(inc|dec)$/, async (ctx) => {
+  groupCallback(/^gh_flood_mlim:(-?\d+):(inc|dec)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const mod = ctx.match[2];
@@ -1122,7 +1111,7 @@ function register(bot) {
     } catch (err) {}
   });
 
-  bot.callbackQuery(/^gh_flood_wsec:(-?\d+):(inc|dec)$/, async (ctx) => {
+  groupCallback(/^gh_flood_wsec:(-?\d+):(inc|dec)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const mod = ctx.match[2];
@@ -1140,7 +1129,7 @@ function register(bot) {
     } catch (err) {}
   });
 
-  bot.callbackQuery(/^gh_flood_act:(-?\d+)$/, async (ctx) => {
+  groupCallback(/^gh_flood_act:(-?\d+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const sec = await db.getGroupSecuritySettings(chatId);
@@ -1157,7 +1146,7 @@ function register(bot) {
     } catch (err) {}
   });
 
-  bot.callbackQuery(/^gh_flood_dur:(-?\d+)$/, async (ctx) => {
+  groupCallback(/^gh_flood_dur:(-?\d+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const sec = await db.getGroupSecuritySettings(chatId);
@@ -1175,7 +1164,7 @@ function register(bot) {
   });
 
   // ── Acciones de Bienvenida & Captcha ──
-  bot.callbackQuery(/^gh_wel_tog:(-?\d+)$/, async (ctx) => {
+  groupCallback(/^gh_wel_tog:(-?\d+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const sec = await db.getGroupSecuritySettings(chatId);
@@ -1189,7 +1178,7 @@ function register(bot) {
     } catch (err) {}
   });
 
-  bot.callbackQuery(/^gh_wel_del:(-?\d+)$/, async (ctx) => {
+  groupCallback(/^gh_wel_del:(-?\d+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const sec = await db.getGroupSecuritySettings(chatId);
@@ -1207,7 +1196,7 @@ function register(bot) {
     } catch (err) {}
   });
 
-  bot.callbackQuery(/^gh_wel_ver:(-?\d+)$/, async (ctx) => {
+  groupCallback(/^gh_wel_ver:(-?\d+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const sec = await db.getGroupSecuritySettings(chatId);
@@ -1221,7 +1210,7 @@ function register(bot) {
     } catch (err) {}
   });
 
-  bot.callbackQuery(/^gh_wel_fol:(-?\d+)$/, async (ctx) => {
+  groupCallback(/^gh_wel_fol:(-?\d+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const sec = await db.getGroupSecuritySettings(chatId);
@@ -1237,7 +1226,7 @@ function register(bot) {
     } catch (err) {}
   });
 
-  bot.callbackQuery(/^gh_wel_prev:(-?\d+)$/, async (ctx) => {
+  groupCallback(/^gh_wel_prev:(-?\d+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const customWelcome = await db.getSetting(`welcome_message_${chatId}`) || await db.getSetting('welcome_message');
@@ -1248,7 +1237,7 @@ function register(bot) {
   });
 
   // ── Acciones de Modo Noche ──
-  bot.callbackQuery(/^gh_night_tog:(-?\d+)$/, async (ctx) => {
+  groupCallback(/^gh_night_tog:(-?\d+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const sec = await db.getGroupSecuritySettings(chatId);
@@ -1262,7 +1251,7 @@ function register(bot) {
     } catch (err) {}
   });
 
-  bot.callbackQuery(/^gh_night_pre:(-?\d+):([0-9\-]+)$/, async (ctx) => {
+  groupCallback(/^gh_night_pre:(-?\d+):([0-9\-]+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const preset = ctx.match[2];
@@ -1280,7 +1269,7 @@ function register(bot) {
   });
 
   // ── Acciones de Warns ──
-  bot.callbackQuery(/^gh_warn_lim:(-?\d+):(inc|dec)$/, async (ctx) => {
+  groupCallback(/^gh_warn_lim:(-?\d+):(inc|dec)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const mod = ctx.match[2];
@@ -1297,7 +1286,7 @@ function register(bot) {
     } catch (err) {}
   });
 
-  bot.callbackQuery(/^gh_warn_act:(-?\d+)$/, async (ctx) => {
+  groupCallback(/^gh_warn_act:(-?\d+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const sec = await db.getGroupSecuritySettings(chatId);
@@ -1313,7 +1302,7 @@ function register(bot) {
     } catch (err) {}
   });
 
-  bot.callbackQuery(/^gh_warn_dur:(-?\d+)$/, async (ctx) => {
+  groupCallback(/^gh_warn_dur:(-?\d+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const sec = await db.getGroupSecuritySettings(chatId);
@@ -1329,7 +1318,7 @@ function register(bot) {
     } catch (err) {}
   });
 
-  bot.callbackQuery(/^gh_warn_reset:(-?\d+)$/, async (ctx) => {
+  groupCallback(/^gh_warn_reset:(-?\d+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       await db.clearWarnings(null, chatId);
@@ -1338,7 +1327,7 @@ function register(bot) {
   });
 
   // ── Acciones de Limpieza (Clean Service) ──
-  bot.callbackQuery(/^gh_clean_serv:(-?\d+)$/, async (ctx) => {
+  groupCallback(/^gh_clean_serv:(-?\d+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const sec = await db.getGroupSecuritySettings(chatId);
@@ -1356,7 +1345,7 @@ function register(bot) {
     } catch (err) {}
   });
 
-  bot.callbackQuery(/^gh_clean_cmd:(-?\d+)$/, async (ctx) => {
+  groupCallback(/^gh_clean_cmd:(-?\d+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const sec = await db.getGroupSecuritySettings(chatId);
@@ -1371,7 +1360,7 @@ function register(bot) {
   });
 
   // ── Acciones de Censor & Filtros ──
-  bot.callbackQuery(/^gh_censor_tog:(-?\d+)$/, async (ctx) => {
+  groupCallback(/^gh_censor_tog:(-?\d+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const sec = await db.getGroupSecuritySettings(chatId);
@@ -1386,7 +1375,7 @@ function register(bot) {
     } catch (err) {}
   });
 
-  bot.callbackQuery(/^gh_censor_act:(-?\d+)$/, async (ctx) => {
+  groupCallback(/^gh_censor_act:(-?\d+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const sec = await db.getGroupSecuritySettings(chatId);
@@ -1404,7 +1393,7 @@ function register(bot) {
   });
 
   // ── Eliminar Nota desde Botón ──
-  bot.callbackQuery(/^gh_note_del:(-?\d+):([a-zA-Z0-9_\-]+)$/, async (ctx) => {
+  groupCallback(/^gh_note_del:(-?\d+):([a-zA-Z0-9_\-]+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const noteName = ctx.match[2];
@@ -1419,7 +1408,7 @@ function register(bot) {
   });
 
   // ── Agregar a Whitelist desde Botón ──
-  bot.callbackQuery(/^gh_wl_add:(-?\d+):(.+)$/, async (ctx) => {
+  groupCallback(/^gh_wl_add:(-?\d+):(.+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const domain = ctx.match[2];
@@ -1434,7 +1423,7 @@ function register(bot) {
   });
 
   // ── Acciones de Configuración de IA ──
-  bot.callbackQuery(/^gh_ai_tog:(-?\d+)$/, async (ctx) => {
+  groupCallback(/^gh_ai_tog:(-?\d+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const sec = await db.getGroupSecuritySettings(chatId);
@@ -1457,7 +1446,7 @@ function register(bot) {
     } catch (err) {}
   });
 
-  bot.callbackQuery(/^gh_ai_mode:(-?\d+)$/, async (ctx) => {
+  groupCallback(/^gh_ai_mode:(-?\d+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const sec = await db.getGroupSecuritySettings(chatId);
@@ -1473,7 +1462,7 @@ function register(bot) {
     } catch (err) {}
   });
 
-  bot.callbackQuery(/^gh_ai_cach:(-?\d+)$/, async (ctx) => {
+  groupCallback(/^gh_ai_cach:(-?\d+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const sec = await db.getGroupSecuritySettings(chatId);
@@ -1489,7 +1478,7 @@ function register(bot) {
     } catch (err) {}
   });
 
-  bot.callbackQuery(/^gh_ai_falt:(-?\d+)$/, async (ctx) => {
+  groupCallback(/^gh_ai_falt:(-?\d+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const sec = await db.getGroupSecuritySettings(chatId);
@@ -1505,7 +1494,7 @@ function register(bot) {
     } catch (err) {}
   });
 
-  bot.callbackQuery(/^gh_ai_pers:(-?\d+)$/, async (ctx) => {
+  groupCallback(/^gh_ai_pers:(-?\d+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const sec = await db.getGroupSecuritySettings(chatId);
@@ -1521,7 +1510,7 @@ function register(bot) {
     } catch (err) {}
   });
 
-  bot.callbackQuery(/^gh_ai_clear:(-?\d+)$/, async (ctx) => {
+  groupCallback(/^gh_ai_clear:(-?\d+)$/, async (ctx) => {
     try {
       const chatId = Number(ctx.match[1]);
       const { clearSession } = require('../ai/memory');
@@ -1532,109 +1521,8 @@ function register(bot) {
     }
   });
 
-  // ── Callbacks de Quizz en /panel ──
-  bot.callbackQuery(/^gh_qz_tog:(-?\d+)$/, async (ctx) => {
-    try {
-      const chatId = Number(ctx.match[1]);
-      const settings = await db.getQuizSettings(chatId);
-      const stock = await db.getAvailableRewardsCount();
-      const { startQuizTimer, stopQuizTimer } = require('../games/quizHandler');
-
-      if (!settings.enabled) {
-        if (stock.total <= 0) {
-          return ctx.answerCallbackQuery({
-            text: 'No se puede activar el Quizz: Stock en 0. Agrega más cuentas primero.',
-            show_alert: true
-          });
-        }
-        await db.updateQuizSettings(chatId, { enabled: true });
-        startQuizTimer(bot, chatId, settings.interval_minutes || 5);
-        await ctx.answerCallbackQuery({ text: 'Quizz Automático ACTIVADO.' });
-      } else {
-        await db.updateQuizSettings(chatId, { enabled: false });
-        stopQuizTimer(chatId);
-        try {
-          const active = await db.getActiveQuizSession(chatId);
-          if (active) {
-            await db.expireQuizSession(active.id);
-            await ctx.api.unpinChatMessage(chatId, active.message_id);
-          }
-        } catch {}
-        await ctx.answerCallbackQuery({ text: 'Quizz Automático DETENIDO.' });
-      }
-
-      const updatedSettings = await db.getQuizSettings(chatId);
-      const updatedStock = await db.getAvailableRewardsCount();
-      await ctx.editMessageText(renderQuizMenu(chatId, updatedSettings, updatedStock), {
-        parse_mode: 'HTML',
-        reply_markup: getQuizKeyboard(chatId, updatedSettings),
-      });
-    } catch (err) {
-      console.warn('⟡ Error en gh_qz_tog:', err.message);
-    }
-  });
-
-  bot.callbackQuery(/^gh_qz_now:(-?\d+)$/, async (ctx) => {
-    try {
-      const chatId = Number(ctx.match[1]);
-      const { triggerQuiz } = require('../games/quizHandler');
-      const res = await triggerQuiz(bot, chatId, true);
-      if (!res.success) {
-        if (res.reason === 'ALREADY_ACTIVE') {
-          return ctx.answerCallbackQuery({ text: 'Ya hay un Quizz activo en este momento.', show_alert: true });
-        }
-        if (res.reason === 'NO_STOCK') {
-          return ctx.answerCallbackQuery({ text: 'No hay stock de cuentas disponibles.', show_alert: true });
-        }
-        return ctx.answerCallbackQuery({ text: `Error: ${res.reason}`, show_alert: true });
-      }
-      await ctx.answerCallbackQuery({ text: '¡Quizz lanzado inmediatamente en el grupo!' });
-    } catch (err) {
-      console.warn('⟡ Error en gh_qz_now:', err.message);
-    }
-  });
-
-  bot.callbackQuery(/^gh_qz_int:(-?\d+):(\d+)$/, async (ctx) => {
-    try {
-      const chatId = Number(ctx.match[1]);
-      const interval = Number(ctx.match[2]);
-      const { startQuizTimer } = require('../games/quizHandler');
-
-      await db.updateQuizSettings(chatId, { interval_minutes: interval });
-      const updatedSettings = await db.getQuizSettings(chatId);
-      if (updatedSettings.enabled) {
-        startQuizTimer(bot, chatId, interval);
-      }
-
-      await ctx.answerCallbackQuery({ text: `Intervalo ajustado a cada ${interval} minutos.` });
-      const updatedStock = await db.getAvailableRewardsCount();
-      await ctx.editMessageText(renderQuizMenu(chatId, updatedSettings, updatedStock), {
-        parse_mode: 'HTML',
-        reply_markup: getQuizKeyboard(chatId, updatedSettings),
-      });
-    } catch (err) {
-      console.warn('⟡ Error en gh_qz_int:', err.message);
-    }
-  });
-
-  bot.callbackQuery(/^gh_qz_stock:(-?\d+)$/, async (ctx) => {
-    try {
-      const stock = await db.getAvailableRewardsCount();
-      await ctx.answerCallbackQuery({
-        text: `Stock Total: ${stock.total} | Prime: ${stock.primeVideo} | YouTube: ${stock.youtube}`,
-        show_alert: true
-      });
-    } catch (err) {
-      ctx.answerCallbackQuery({ text: 'Error consultando stock.' });
-    }
-  });
-
-  bot.callbackQuery('gh_qz_noop', async (ctx) => {
-    await ctx.answerCallbackQuery();
-  });
-
   // ── Categorías de la Guía de Comandos ──
-  bot.callbackQuery(/^panel_cat:([a-z_]+):(-?\d+)$/, async (ctx) => {
+  groupCallback(/^panel_cat:([a-z_]+):(-?\d+)$/, async (ctx) => {
     try {
       const catKey = ctx.match[1];
       const chatId = Number(ctx.match[2]);
@@ -1651,7 +1539,7 @@ function register(bot) {
     } catch (err) {
       console.warn('⟡ Error en panel_cat:', err.message);
     }
-  });
+  }, 2);
 
   // ── Cerrar Panel ──
   bot.callbackQuery('panel_close', async (ctx) => {
@@ -1667,6 +1555,8 @@ function register(bot) {
       await ctx.answerCallbackQuery();
     } catch {}
   });
+
+  bot.callbackQuery(/^gh_/, ctx => ctx.answerCallbackQuery({ text: 'Este botón pertenece a un panel anterior. Abre /panel nuevamente.', show_alert: true }));
 
   // ── Comando secundario /web_token: Acceso al Portal Web Secreto para Owners ──
   bot.command(['web_token', 'portal_key'], async (ctx) => {

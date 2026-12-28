@@ -22,7 +22,6 @@ const aiHandler = require('../modules/ai/handler');
 const searchHandler = require('../modules/moderation/search');
 const setupHandler = require('../modules/setup/handler');
 const securityHandler = require('../modules/security/handler');
-const quizHandler = require('../modules/games/quizHandler');
 
 // ══════
 // ⟡ Motor Multi-Instancia de Sub-Bots (Plataforma SaaS)
@@ -115,6 +114,7 @@ class BotManager {
     bot.use(antiSpam());
 
     // ── Módulos CORE (Siempre activos para todo bot / sub-bot) ──
+    require('../modules/branding/handler').register(bot);
     verificationHandler.register(bot);
     moderationHandler.register(bot);
     groupsHandler.register(bot);
@@ -124,7 +124,6 @@ class BotManager {
     infoHandler.register(bot);
     helpHandler.register(bot);
     securityHandler.register(bot);
-    quizHandler.register(bot);
     setupHandler.register(bot);
 
     // ── Módulos OPICIONALES (Configurables por tenant o activos por defecto) ──

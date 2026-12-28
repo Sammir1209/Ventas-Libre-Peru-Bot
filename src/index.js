@@ -31,10 +31,6 @@ const helpHandler = require('./modules/help/handler');
 const aiHandler = require('./modules/ai/handler');
 const searchHandler = require('./modules/moderation/search');
 const securityHandler = require('./modules/security/handler');
-const quizHandler = require('./modules/games/quizHandler');
-const cookieConverter = require('./modules/games/cookieConverter');
-const groupCensorShield = require('./modules/moderation/groupCensorShield');
-const highRiskAutoAdvisor = require('./modules/moderation/highRiskAutoAdvisor');
 
 // ── Middleware ──
 const { antiSpam } = require('./middleware/antiSpam');
@@ -185,13 +181,10 @@ async function main() {
   const botManager = require('./core/botManager');
   const { createWebApp } = require('./web/server');
 
-  // ── Escudo Anti-Ban de Grupos (Censor de Palabras Prohibidas por Telegram) ──
-  groupCensorShield.register(bot);
 
-  // ── Asesor Automático Preventivo para Servicios de Alto Riesgo (G5 & Call Box al 50%) ──
-  highRiskAutoAdvisor.register(bot);
 
   // ── Registrar módulos ──
+  require('./modules/branding/handler').register(bot);
   verificationHandler.register(bot);
   escrowHandler.register(bot);
   staffHandler.register(bot);
@@ -203,8 +196,6 @@ async function main() {
   broadcastHandler.register(bot);
   helpHandler.register(bot);
   infoHandler.register(bot);
-  quizHandler.register(bot);
-  cookieConverter.register(bot);
   aiHandler.register(bot);
   searchHandler.register(bot);
   setupHandler.register(bot);

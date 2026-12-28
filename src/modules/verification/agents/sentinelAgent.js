@@ -27,6 +27,8 @@ class SentinelAgent {
                    (tenantKey === 'global' && await redisDb.getCache(`verified_user:${userId}`));
     if (cached) return true;
 
+    if (tenantId) return false;
+
     // 3. Consulta en PostgreSQL
     try {
       const user = await db.getUser(userId);

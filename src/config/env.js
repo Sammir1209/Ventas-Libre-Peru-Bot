@@ -28,13 +28,13 @@ function requireEnv(name) {
 const config = {
   // Bot
   BOT_TOKEN: requireEnv('BOT_TOKEN'),
-  OWNER_IDS: parseJsonArray(process.env.OWNER_IDS, [7849224682, 7794982496]),
-  DEV_USER_ID: process.env.DEV_USER_ID ? Number(process.env.DEV_USER_ID) : 7794982496,
-  DEV_USERNAME: process.env.DEV_USERNAME || 'S_14xx',
+  OWNER_IDS: parseJsonArray(process.env.OWNER_IDS, []),
+  DEV_USER_ID: process.env.DEV_USER_ID ? Number(process.env.DEV_USER_ID) : null,
+  DEV_USERNAME: process.env.DEV_USERNAME || '',
 
   // Verificación
-  CHANNELS_TO_VERIFY: parseJsonArray(process.env.CHANNELS_TO_VERIFY, ['@quemando_ventaslibreperu']),
-  GROUPS_FOLDER_LINK: process.env.GROUPS_FOLDER_LINK || 'https://t.me/addlist/PodUrc_gHJs2ZjNh',
+  CHANNELS_TO_VERIFY: parseJsonArray(process.env.CHANNELS_TO_VERIFY, []),
+  GROUPS_FOLDER_LINK: process.env.GROUPS_FOLDER_LINK || '',
   VERIFY_WEB_URL: process.env.VERIFY_WEB_URL || '',
 
   // PostgreSQL
@@ -64,7 +64,7 @@ const config = {
 
   // Render HTTP & Web Security
   PORT: parseInt(process.env.PORT) || 10000,
-  ADMIN_KEY: process.env.ADMIN_KEY || 'vlp_admin_secret_key_2026',
+  ADMIN_KEY: process.env.ADMIN_KEY || '',
   DASHBOARD_PATH: process.env.DASHBOARD_PATH || '/portal-admin-vlp',
 
   // Supabase

@@ -1,77 +1,50 @@
-// ══════
-// ⟡ Sub-Agente 3: UIAgent (Experiencia HUD & Mensajes Optimizados para Móviles)
-//   Diseño Obsidian Glassmorphism, Zero Emojis gráficos, tipografía unicode compacta
-// ══════
-
 const { InlineKeyboard } = require('grammy');
-const { escapeHtml, getSuperscriptDate } = require('../../../utils/formatting');
-const { toMathBold } = require('../../../utils/aesthetic');
-const config = require('../../../config/env');
+const { escapeHtml } = require('../../../utils/formatting');
+const { heading, sectionTitle, buttonLabel, DECORATION } = require('../../../utils/communityStyle');
 
+function displayName(user) {
+  return escapeHtml(user?.first_name || user?.username || 'nuevo miembro');
+}
 class UIAgent {
-  /**
-   * Genera el mensaje de bienvenida ultra-compacto optimizado para pantallas táctiles.
-   */
-  static renderWelcomeMessage(user, communityName = 'Ventas Libres Perú') {
-    const mention = user.username
-      ? `@${user.username}`
-      : `<b>${escapeHtml(user.first_name || 'Usuario')}</b>`;
-
-    const cleanCommunity = (communityName || 'Ventas Libres Perú').trim();
-    const botLabel = cleanCommunity.replace(/\s*perú|\s*peru|\s*bot/gi, '').trim() || cleanCommunity;
-    const dateFormatted = getSuperscriptDate();
-
-    return (
-      `⟡ <b>[VERIFICACIÓN OFICIAL]</b> ⊱ <code>${escapeHtml(botLabel.toUpperCase())}</code> ⊰\n` +
-      `──────\n` +
-      `▸ Hola, ${mention} • <b>Silenciado preventivamente</b>\n` +
-      `▸ <b>Paso 1:</b> Pulsa <b>UNIRME</b> para acceder a los canales.\n` +
-      `▸ <b>Paso 2:</b> Pulsa <b>VERIFICAR</b> para desbloquear tu acceso.\n\n` +
-      `<i>Proceso automático y seguro en 3 segundos.</i>\n` +
-      `──────\n` +
-      `${dateFormatted}`
-    );
+  static renderWelcomeMessage(user, communityName = 'Ventas Libres Perú', chats = null) {
+    const list = Array.isArray(chats) ? chats : null;
+    return [
+      '✦ ' + heading('Te damos la bienvenida', { decoration: DECORATION.sansBoldItalic }),
+      '━━━━━━━━━━━━━━━━━━',
+      `Hola, <b>${displayName(user)}</b>.`,
+      `Estás entrando a <b>${escapeHtml(communityName)}</b>.`,
+      '',
+      '1 · ' + sectionTitle('Completa tu ingreso', { decoration: DECORATION.smallCaps }),
+      ...(list === null ? ['No pudimos mostrar la lista en este momento. Reintenta o pide ayuda a un administrador.'] : list.length ? list.map((chat, i) => `${i + 1}. ${escapeHtml(chat.title)}`) : ['No hay comunidades adicionales requeridas.']),
+      '',
+      '2 · ' + sectionTitle('Confirma la membresía', { decoration: DECORATION.smallCaps }),
+      'Cuando hayas terminado, pulsa «Ya me uní».',
+      '',
+      '<i>La comprobación se hará únicamente sobre las comunidades configuradas por la administración.</i>',
+    ].join('\n');
   }
-
-  /**
-   * Genera el teclado táctil compacto con botones alineados.
-   */
-  static renderWelcomeKeyboard(userId, customFolderUrl = null) {
+  static renderWelcomeKeyboard(userId, chats = null) {
     const kb = new InlineKeyboard();
-    const folderLink = customFolderUrl || config.GROUPS_FOLDER_LINK || 'https://t.me/addlist/PodUrc_gHJs2ZjNh';
-
-    // Fila 1: Botones principales lado a lado
-    kb.url(`❖ ${toMathBold('UNIRME')}`, folderLink).primary();
-    kb.text(`✦ ${toMathBold('VERIFICAR')}`, `verify:${userId}`).success();
-
-    // Fila 2: Botón de descarte
-    kb.row();
-    kb.text(`✕ ${toMathBold('CANCELAR')}`, `verify_cancel:${userId}`).danger();
-
-    return kb;
+    for (const chat of Array.isArray(chats) ? chats : []) {
+      if (chat.url) kb.url(String(chat.title).slice(0, 55), chat.url).row();
+    }
+    return kb.text(buttonLabel('✓ Ya me uní', { decoration: DECORATION.sansBold }), `verify:${userId}`).success();
   }
-
-  /**
-   * Mensaje de éxito tras completar la verificación.
-   */
   static renderSuccessMessage(user, communityName = 'Ventas Libres Perú') {
-    const mention = user.username
-      ? `@${user.username}`
-      : `<b>${escapeHtml(user.first_name || 'Usuario')}</b>`;
-
-    const cleanCommunity = (communityName || 'Ventas Libres Perú').trim();
-    const dateFormatted = getSuperscriptDate();
-
-    return (
-      `⟡ <b>[ACCESO AUTORIZADO]</b> ⊱ <code>${escapeHtml(cleanCommunity.toUpperCase())}</code> ⊰\n` +
-      `──────\n` +
-      `▸ ${mention} • <b>Membresía validada con éxito [ ✓ ]</b>\n` +
-      `<i>Ya puedes participar, enviar mensajes y comerciar libremente.</i>\n` +
-      `──────\n` +
-      `${dateFormatted}`
-    );
+    const name = displayName(user);
+    const mention = user?.id ? `<a href="tg://user?id=${Number(user.id)}">${name}</a>` : name;
+    return [
+      '✦ ' + heading('Bienvenida completada', { decoration: DECORATION.sansBoldItalic }),
+      '━━━━━━━━━━━━━━━━━━',
+      `¡Qué gusto tenerte aquí, ${mention}!`,
+      `Tu membresía en <b>${escapeHtml(communityName)}</b> fue verificada.`,
+      '',
+      sectionTitle('Tu comunidad', { decoration: DECORATION.smallCaps }),
+      'Participa con respeto y trata bien a los demás.',
+      'Consulta las normas con /rules antes de empezar.',
+      '',
+      '¡Que tengas una excelente estancia! ✨',
+    ].join('\n');
   }
 }
-
 module.exports = UIAgent;
-

@@ -7,3 +7,6 @@ scratch/
 dashboard/.next/
 dashboard/node_modules/
 .agents/teamwork/
+
+# Inventario retirado; no reincorporar datos sensibles
+src/data/rewards_seed.json

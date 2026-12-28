@@ -13,36 +13,15 @@ class UnmuteExecutorAgent {
   static async executeUnmute(api, chatId, userId) {
     if (!chatId || !userId) return false;
 
-    const fullPermissions = {
-      can_send_messages: true,
-      can_send_audios: true,
-      can_send_documents: true,
-      can_send_photos: true,
-      can_send_videos: true,
-      can_send_video_notes: true,
-      can_send_voice_notes: true,
-      can_send_polls: true,
-      can_send_other_messages: true,
-      can_add_web_page_previews: true,
-      can_invite_users: true,
-    };
-
-    // 1. Intento principal con permisos independientes
     try {
-      await api.restrictChatMember(chatId, userId, fullPermissions, {
-        use_independent_chat_permissions: true,
-      });
+      const group = await api.getChat(chatId);
+      const member = await api.getChatMember(chatId, userId);
+      if (member?.status === 'member' || member?.status === 'administrator' || member?.status === 'creator') return true;
+      if (member?.status !== 'restricted' || member.is_member !== true || !group?.permissions) return false;
+      // Restore the group's baseline; do not grant privileges above the group defaults.
+      await api.restrictChatMember(chatId, userId, group.permissions, { use_independent_chat_permissions: true });
       return true;
-    } catch (err1) {
-      console.warn(`⟡ [UnmuteExecutorAgent] Intento 1 falló (${err1.message}). Probando fallback...`);
-    }
-
-    // 2. Intento de respaldo estándar
-    try {
-      await api.restrictChatMember(chatId, userId, fullPermissions);
-      return true;
-    } catch (err2) {
-      console.warn(`⟡ [UnmuteExecutorAgent] Intento 2 falló (${err2.message})`);
+    } catch {
       return false;
     }
   }
@@ -59,7 +38,7 @@ class UnmuteExecutorAgent {
         await redisDb.setCache(`verified_user:${userId}`, true, 86400 * 30);
       }
       // Marcar en PostgreSQL
-      await db.verifyUser(userId);
+      if (tenantKey === 'global') await db.verifyUser(userId);
     } catch (err) {
       console.warn('⟡ [UnmuteExecutorAgent] Error persistiendo verificación:', err.message);
     }

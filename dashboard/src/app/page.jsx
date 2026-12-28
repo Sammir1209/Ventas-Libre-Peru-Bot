@@ -25,7 +25,7 @@ import {
 export default function DashboardPage() {
   const [viewMode, setViewMode] = useState('landing'); // 'landing' | 'admin'
   const [activeTab, setActiveTab] = useState('stats');
-  const [adminKey, setAdminKey] = useState('vlp_master_key_99x_2026_sec');
+  const [adminKey, setAdminKey] = useState('');
   const [stats, setStats] = useState(null);
   const [staff, setStaff] = useState([]);
   const [deals, setDeals] = useState([]);

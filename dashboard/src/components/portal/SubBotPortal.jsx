@@ -23,7 +23,7 @@ export default function SubBotPortal({ defaultSlug = '', defaultView = 'public',
   const [view, setView] = useState(defaultView); // 'public' | 'admin'
   const [activeTab, setActiveTab] = useState('stats');
   const [adminToken, setAdminToken] = useState('');
-  const [adminKey, setAdminKey] = useState('vlp_master_key_99x_2026_sec');
+  const [adminKey, setAdminKey] = useState('');
   const [loading, setLoading] = useState(true);
   const [savingSettings, setSavingSettings] = useState(false);
   const [error, setError] = useState(null);
@@ -110,7 +110,6 @@ export default function SubBotPortal({ defaultSlug = '', defaultView = 'public',
     try {
       const queryParams = new URLSearchParams();
       if (tokenToUse) queryParams.set('token', tokenToUse);
-      if (adminKey) queryParams.set('key', adminKey);
 
       const res = await fetch(`/api/portal/${encodeURIComponent(slug)}/admin/data?${queryParams.toString()}`, {
         headers: {

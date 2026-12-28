@@ -8,10 +8,10 @@ const panelHandler = require('../../modules/security/panelHandler');
 const requireAdminAuth = async (req, res, next) => {
   const key = req.headers['x-admin-key'] || req.query.key || req.body?.admin_key;
   const authToken = req.headers['x-auth-token'] || req.query.auth_token || req.body?.auth_token;
-  const expectedKey = config.ADMIN_KEY || 'vlp_master_key_99x_2026_sec';
+  const expectedKey = config.ADMIN_KEY;
 
   // 1. Clave Maestra de Administrador
-  if (key && key === expectedKey) {
+  if (expectedKey && key && key === expectedKey) {
     req.authType = 'master_key';
     return next();
   }
