@@ -13,19 +13,31 @@ function register(bot,{db,owners,location=appLocation(),excludedGroupIds=[],prim
     if(!validUsername(username))try{username=(await bot.api.getMe()).username;}catch{}
     return validUsername(username)?'https://t.me/'+username+'?start=panelapp':null;
   }
-  async function currentGroupRights(ctx){
+  async function currentGroupRights(ctx,{selfDiagnostic=false}={}){
     const chat=ctx.chat,userId=ctx.from?.id,botId=ctx.me?.id;
     if(ctx.tenant||!['group','supergroup'].includes(chat?.type)||!Number.isSafeInteger(chat.id)||chat.id>=0||!botId||!userId)return 'scope';
     if(excluded.has(chat.id))return 'excluded';
     try{
-      const user=await ctx.api.getChatMember(chat.id,userId);
-      if(user?.status!=='creator'&&!(user?.status==='administrator'&&user.can_change_info===true))return 'user-rights';
+      // Telegram only guarantees lookups of other users when the bot is an administrator.
+      // Verify the bot first; only ever request the actual current caller's membership.
       const botMember=await ctx.api.getChatMember(chat.id,botId);
       if(!['administrator','creator'].includes(botMember?.status))return 'bot-rights';
+      const user=await ctx.api.getChatMember(chat.id,userId);
+      if(user?.status!=='creator'&&!(user?.status==='administrator'&&user.can_change_info===true)){
+        if(!selfDiagnostic)return 'user-rights';
+        const statuses={creator:'creador',administrator:'administrador',member:'miembro',restricted:'restringido',left:'fuera del grupo',kicked:'expulsado'};
+        const status=Object.hasOwn(statuses,user?.status)?statuses[user.status]:'desconocido';
+        const permission=user?.can_change_info===true?'sí':user?.can_change_info===false?'no':'no informado';
+        // Deliberately retain only these coarse caller-owned fields, never a raw user object.
+        return {code:'user-rights',status,permission};
+      }
       return 'ok';
     }catch{return 'unavailable';}
   }
   function diagnostic(result){
+    if(result?.code==='user-rights'){
+      return `Telegram no confirma tus permisos. Tu estado: ${result.status}. Cambiar información: ${result.permission}. Pide al creador revisar tu permiso.`;
+    }
     return {
       'scope':'Usa /registrargrupo dentro del grupo principal con el bot principal.',
       'excluded':'Este grupo está reservado para otra función y no puede ser la comunidad principal.',
@@ -90,7 +102,7 @@ function register(bot,{db,owners,location=appLocation(),excludedGroupIds=[],prim
   async function registerPrimary(ctx){
     if(!['group','supergroup'].includes(ctx.chat?.type))return ctx.reply('Ejecuta /registrargrupo dentro del grupo principal que quieres vincular.');
     if(!configuredOwner(ctx.from?.id)||!await hasStaffAuthority(db,owners,ctx.from.id))return ctx.reply('Solo un propietario configurado del bot puede vincular su comunidad principal.');
-    const rights=await currentGroupRights(ctx);if(rights!=='ok')return ctx.reply(diagnostic(rights));
+    const rights=await currentGroupRights(ctx,{selfDiagnostic:true});if(rights!=='ok')return ctx.reply(diagnostic(rights));
     const linked=await primary();
     if(['conflict','invalid'].includes(linked.status)||linked.status==='set'&&linked.id!==ctx.chat.id)return ctx.reply(diagnostic('conflict'));
     const status=await registrationStatus(ctx);
@@ -111,7 +123,7 @@ function register(bot,{db,owners,location=appLocation(),excludedGroupIds=[],prim
     if(!draft||draft.expiresAt<=clock()||!draft.messageId||draft.userId!==ctx.from?.id||draft.chatId!==ctx.chat?.id||draft.chatId!==msg?.chat?.id||draft.messageId!==msg?.message_id||draft.type!==ctx.chat?.type)return ctx.answerCallbackQuery({text:'Esta autorización no te pertenece o ya venció.',show_alert:true});
     confirmations.delete(token);
     if(!configuredOwner(ctx.from.id)||!await hasStaffAuthority(db,owners,ctx.from.id))return ctx.answerCallbackQuery({text:'Solo un propietario configurado puede autorizar el alta.',show_alert:true});
-    const rights=await currentGroupRights(ctx);
+    const rights=await currentGroupRights(ctx,{selfDiagnostic:true});
     if(rights!=='ok')return ctx.answerCallbackQuery({text:diagnostic(rights),show_alert:true});
     let linked=await primary(),status=await registrationStatus(ctx);
     if(['conflict','invalid'].includes(linked.status)||linked.status==='set'&&linked.id!==ctx.chat.id)return ctx.answerCallbackQuery({text:diagnostic('conflict'),show_alert:true});

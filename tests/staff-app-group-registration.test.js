@@ -78,3 +78,40 @@ test('API exposes ONLY exact primary group; other registered-admin groups never 
  allowed=false;const denied=await request('groups');assert.equal(denied.body.reason,'PRIMARY_FORBIDDEN');assert.deepEqual(denied.body.groups,[]);
  bound=null;const empty=await request('groups');assert.equal(empty.body.reason,'PRIMARY_UNCONFIGURED');assert.match(empty.body.guidance,/registrargrupo/);
 });
+
+test('Owner registration diagnosis checks bot first and displays only coarse caller status and permission',async()=>{
+ for(const [user,expectedStatus,expectedPermission] of [
+  [{status:'administrator',can_change_info:false,user:{id:999123,first_name:'Private fixture'}},'administrador','no'],
+  [{status:'administrator',can_change_info:'true'},'administrador','no informado'],
+  [{status:'member'},'miembro','no informado'],
+  [{status:'restricted',can_change_info:false},'restringido','no'],
+  [{status:'unknown-field'},'desconocido','no informado'],
+ ]){
+  const f=fixture(),calls=[];
+  await f.commands.registrargrupo({...f.ctx,api:{getChatMember:async(_chat,id)=>{calls.push(id);return id===99?{status:'administrator'}:user;}}});
+  assert.deepEqual(calls,[99,7]);
+  const text=f.effects.at(-1)[1];
+  assert.match(text,new RegExp('Tu estado: '+expectedStatus));
+  assert.match(text,new RegExp('Cambiar información: '+expectedPermission));
+  assert.doesNotMatch(text,/999123|Private fixture|unknown-field/);
+  assert.deepEqual(f.inserts,[]);assert.deepEqual(f.binds,[]);
+ }
+});
+test('Bot without admin rights short-circuits caller lookup; creator/admin permission still accepted',async()=>{
+ const f=fixture(),calls=[];
+ await f.commands.registrargrupo({...f.ctx,api:{getChatMember:async(_chat,id)=>{calls.push(id);return {status:'member'};}}});
+ assert.deepEqual(calls,[99]);assert.match(f.effects.at(-1)[1],/El bot debe ser administrador/);
+ for(const user of [{status:'creator'},{status:'administrator',can_change_info:true}]){
+  const ok=fixture();await ok.commands.registrargrupo({...ok.ctx,api:{getChatMember:async(_chat,id)=>id===99?{status:'administrator'}:user}});
+  assert.ok(ok.registerButton());assert.equal(ok.inserts.length,0);
+ }
+});
+test('Generic staff /panelapp refusal and nonowner /registrargrupo do not reveal detailed status',async()=>{
+ const f=fixture({staffOnly:true});
+ const ctx={...f.ctx,api:{getChatMember:async(_chat,id)=>id===99?{status:'administrator'}:{status:'restricted',can_change_info:false}}};
+ await f.commands.panelapp(ctx);
+ assert.doesNotMatch(f.effects.at(-1)[1],/Tu estado:/);
+ await f.commands.registrargrupo(ctx);
+ assert.match(f.effects.at(-1)[1],/Solo un propietario/);
+ assert.doesNotMatch(f.effects.at(-1)[1],/Tu estado:/);
+});
