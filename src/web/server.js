@@ -31,6 +31,7 @@ function createWebApp(mainBot = null) {
     origin:staffLocation?.origin,assistantStatus:{geminiConfigured:Object.hasOwn(process.env,'GEMINI_API_KEY'),groqConfigured:Object.hasOwn(process.env,'GROQ_API_KEY')},presentation:require('../modules/community/runtime'),
     excludedGroupIds:[config.ESCROW_GROUP_ID,config.STAFF_CHAT_ID,config.LOG_CHANNEL_ID,config.BURN_CHAT_ID,config.PUBLIC_BURN_CHANNEL_ID],
     announcementGate:require('../modules/announcements/publicationGate').livePublicationGate,
+    primaryGroupId:process.env.STAFF_APP_PRIMARY_GROUP_ID,
   }));
   mountStaffAppFrontend(app,path.join(__dirname,'public','staff-app'));
 

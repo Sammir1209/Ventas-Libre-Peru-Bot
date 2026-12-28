@@ -161,7 +161,7 @@ const verifyRecoveryDependencies = {
   renderWelcome,
   sendWelcome:ctx=>presentation.send(ctx,ctx.from,'verified'),
   renderPrompt:(ctx,chats)=>({
-    text:UIAgent.renderWelcomeMessage(ctx.from,ctx.tenant?.community_name || ctx.chat?.title || 'Comunidad',chats),
+    text:UIAgent.renderWelcomeMessage(ctx.from,ctx.tenant?.community_name || ctx.chat?.title || 'Comunidad',chats,groupFolderLink(ctx)),
     keyboard:UIAgent.renderWelcomeKeyboard(ctx.from.id,chats,groupFolderLink(ctx)),
   }),
 };
@@ -490,7 +490,7 @@ function register(bot) {
         return;
       }
 
-      const welcomeText = UIAgent.renderWelcomeMessage(user, communityName, requirements);
+      const welcomeText = UIAgent.renderWelcomeMessage(user, communityName, requirements, groupFolderLink(ctx));
       const welcomeKb = UIAgent.renderWelcomeKeyboard(userId, requirements, groupFolderLink(ctx));
 
       const welcomeMsg = await ctx.api.sendMessage(chatId, welcomeText, {
@@ -593,7 +593,7 @@ function register(bot) {
     sendWelcome:current=>presentation.send(current,current.from,'verified'),
     welcome: current => UIAgent.renderSuccessMessage(current.from, current.tenant?.community_name || current.chat?.title || 'Ventas Libres Perú'),
     refreshPrompt: (current, chats) => current.api.editMessageText(current.chat.id, current.callbackQuery.message.message_id,
-      UIAgent.renderWelcomeMessage(current.from, current.tenant?.community_name || current.chat?.title || 'Ventas Libres Perú', chats),
+      UIAgent.renderWelcomeMessage(current.from, current.tenant?.community_name || current.chat?.title || 'Ventas Libres Perú', chats, groupFolderLink(current)),
       { parse_mode: 'HTML', reply_markup: UIAgent.renderWelcomeKeyboard(current.from.id, chats, groupFolderLink(current)) }),
     answer: safeAnswerCallback,
     unmute: (_api,_chatId,userId) => restoreOnlyVerification(ctx,userId),
@@ -621,6 +621,9 @@ function register(bot) {
       console.error('⟡ Verificación: Error en verify_cancel:', err.message);
     }
   });
+
+  // Neutral information for the author of the verification prompt; no mutation.
+  bot.callbackQuery(/^verify_info:(\d+)$/,ctx=>UIAgent.answerVerificationInfo(ctx,safeAnswerCallback));
 
   // ── Callback: ¿Cómo funciona? ──
   bot.callbackQuery([CB.HOW_IT_WORKS, /^how_it_works:(\d+)$/], async (ctx) => {
@@ -854,26 +857,13 @@ async function sendRequiredChannelsDM(ctx, targetUserId = null) {
   const channels = await getChannelsToVerify(ctx);
   let required = null;
   try {
-    if (Array.isArray(channels) && channels.length) {
+    if (Array.isArray(channels)) {
       required = await resolveRequiredChats(ctx.api, channels, ctx.me?.id);
     }
   } catch {}
-  const { InlineKeyboard } = require('grammy');
-  const kb = new InlineKeyboard();
   const folder = groupFolderLink(ctx);
-  if (folder) kb.url('📁 𝗖𝗔𝗥𝗣𝗘𝗧𝗔 𝗗𝗘 𝗚𝗥𝗨𝗣𝗢𝗦', folder).row();
-  for (const chat of required || []) {
-    if (chat.url) kb.url(String(chat.title).slice(0, 55), chat.url).row();
-  }
-  kb.text('✓ 𝗬𝗔 𝗠𝗘 𝗨𝗡𝗜́', 'reverify_check').success();
-  const text = [
-    '✦ <b>𝗖𝗢𝗠𝗨𝗡𝗜𝗗𝗔𝗗𝗘𝗦 𝗥𝗘𝗤𝗨𝗘𝗥𝗜𝗗𝗔𝗦</b>',
-    '',
-    ...(required ? required.map((chat,i) => `${i+1}. ${escapeHtml(chat.title)}`) :
-      ['La lista no está disponible ahora. Abre la carpeta oficial si aparece y consulta al equipo del grupo.']),
-    '',
-    'Vuelve al aviso de ingreso de tu grupo para confirmar la membresía.',
-  ].join('\n');
+  const kb = UIAgent.renderWelcomeKeyboard(userId,required,folder,{verifyCallback:'reverify_check'});
+  const text = UIAgent.renderRequiredChannelsMessage(required,folder);
   if (ctx.chat?.type === 'private') return ctx.reply(text,{parse_mode:'HTML',reply_markup:kb});
   return ctx.api.sendMessage(userId,text,{parse_mode:'HTML',reply_markup:kb}).catch(()=>{});
 }

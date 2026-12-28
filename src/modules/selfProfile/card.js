@@ -1,9 +1,10 @@
 'use strict';
 
 const path = require('node:path');
-const { createCanvas, GlobalFonts, loadImage } = require('@napi-rs/canvas');
+const { createCanvas, loadImage } = require('@napi-rs/canvas');
 const { boundedImage } = require('./avatar');
 const { drawIcon } = require('./icons');
+const {registerIdentityFonts,prepareIdentity,drawIdentity,fitIdentity}=require('./identityText');
 
 const WIDTH = 600;
 const HEIGHT = 580;
@@ -28,7 +29,7 @@ function cleanName(value) {
   // Telegram names may be Unicode; keep the text but strip directional
   // overrides, control characters and line breaks before drawing.
   const bounded = value.slice(0, 256);
-  const clean = (typeof bounded.toWellFormed === 'function' ? bounded.toWellFormed() : bounded).normalize('NFC')
+  const clean = (typeof bounded.toWellFormed === 'function' ? bounded.toWellFormed() : bounded)
     .replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, ' ')
     .replace(/[\u200b\u200e\u200f\ufeff]/gu, '')
     .replace(/\s+/gu, ' ').trim();
@@ -56,7 +57,7 @@ function selfProfile(user, { groupRole = null, showOwnId = false } = {}) {
   const group = GROUP_ROLES.includes(groupRole);
   const first = cleanName(user?.first_name);
   const last = cleanName(user?.last_name);
-  const name = shorten([first, last].filter(Boolean).join(' '), 70) || 'Usuario de Telegram';
+  const name = [first, last].filter(Boolean).join(' ') || 'Usuario de Telegram';
   let initials = firstLetter(first) + firstLetter(last);
   if (!initials && first) initials = firstLetter(first);
   return Object.freeze({
@@ -71,14 +72,7 @@ function selfProfile(user, { groupRole = null, showOwnId = false } = {}) {
   });
 }
 
-let fontsReady = false;
-function registerFonts() {
-  if (fontsReady) return;
-  fontsReady = true;
-  const directory = path.join(__dirname, '..', '..', 'assets', 'fonts');
-  try { GlobalFonts.registerFromPath(path.join(directory, 'arial.ttf'), 'VLPCardRegular'); } catch {}
-  try { GlobalFonts.registerFromPath(path.join(directory, 'arialbd.ttf'), 'VLPCardBold'); } catch {}
-}
+function registerFonts() { registerIdentityFonts(); }
 
 function font(ctx, size, bold = false) {
   const family = bold ? 'VLPCardBold' : 'VLPCardRegular';
@@ -214,10 +208,10 @@ async function renderSelfProfile(user, options = {}) {
   aura.addColorStop(0,theme.accent);aura.addColorStop(1,theme.avatarEnd);
   ctx.fillStyle=aura;ctx.fill();
   if (avatar) drawCircleImage(ctx,avatar,99,174,55);
-  else write(ctx,data.initials,99,191,{size:data.initials.length>2?36:48,bold:true,color:'#271B12',align:'center'});
+  else drawIdentity(ctx,prepareIdentity(data.initials,{bold:true,fallback:'U'}),99,191,48,'#271B12','center');
 
-  fitted(ctx,data.name,170,219,398,{size:38,minSize:25});
-  fitted(ctx,data.username||'Sin nombre de usuario',170,253,398,{size:24,minSize:18,bold:false,color:COLORS.blue});
+  fitIdentity(ctx,data.name,170,219,398,{size:38,minSize:25,bold:true,color:COLORS.text,fallback:'Nombre en el texto'});
+  fitIdentity(ctx,data.username||'Sin nombre de usuario',170,253,398,{size:24,minSize:18,bold:false,color:COLORS.blue,fallback:'Usuario en el texto'});
   if (!group && data.telegramId) {
     panel(ctx,170,270,398,41,12,'#202831','#795334');
     drawIcon(ctx,'id',182,280,20,COLORS.blue);
@@ -239,11 +233,26 @@ async function renderSelfProfile(user, options = {}) {
 
 }
 
+function visibleNativeName(user) {
+  // Preserve actual visible Unicode (including mathematical characters,
+  // emoji and combining marks). Remove only control/directional overrides
+  // and bound Telegram-sized input so the caption cannot exceed limits.
+  const part=value=>{
+    if(typeof value!=='string')return '';
+    const bounded=value.slice(0,256);
+    return (typeof bounded.toWellFormed==='function'?bounded.toWellFormed():bounded)
+      .replace(/[\u0000-\u001f\u007f-\u009f]/gu,' ')
+      .replace(/[\u202a-\u202e\u2066-\u2069\u200b\u200e\u200f\ufeff]/gu,'')
+      .trim();
+  };
+  return [part(user?.first_name),part(user?.last_name)].filter(Boolean).join(' ')||'Usuario de Telegram';
+}
+
 function textSelfProfile(user, options) {
   const data = selfProfile(user, options);
   const group = data.scope === 'group';
   return [
-    group ? 'FICHA DE ESTA COMUNIDAD' : 'MI PERFIL PERSONAL', data.name, data.username || 'Sin nombre de usuario',
+    group ? 'FICHA DE ESTA COMUNIDAD' : 'MI PERFIL PERSONAL', 'Nombre: ' + visibleNativeName(user), 'Usuario: ' + (data.username || 'Sin nombre de usuario'),
     ...(data.telegramId ? ['ID de Telegram: ' + data.telegramId] : []), '',
     'Rol en grupo: ' + data.groupRole, 'Verificación: ' + data.groupVerification,
     '', group ? 'Solo datos visibles y rol general de este grupo.' : 'Vista privada · Solo datos de tu cuenta de Telegram.',

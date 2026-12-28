@@ -186,7 +186,7 @@ async function main() {
 
   // ── Registrar módulos ──
   require('./modules/branding/handler').register(bot);
-  require('./modules/staffApp/command').register(bot,{db,owners:config.OWNER_IDS});
+  require('./modules/staffApp/command').register(bot,{db,owners:config.OWNER_IDS,excludedGroupIds:[config.ESCROW_GROUP_ID,config.STAFF_CHAT_ID,config.LOG_CHANNEL_ID,config.BURN_CHAT_ID,config.PUBLIC_BURN_CHANNEL_ID]});
   verificationHandler.register(bot);
   escrowHandler.register(bot);
   staffHandler.register(bot);

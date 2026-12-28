@@ -4,7 +4,7 @@
   const $ = id => document.getElementById(id);
   const refs = {
     access: $('access'), title: $('access-title'), detail: $('access-detail'), kicker: $('access-kicker'),
-    retry: $('retry'), notice: $('notice'), badge: $('auth-badge'), workspace: $('workspace'),
+    retry: $('retry'), notice: $('notice'), badge: $('auth-badge'), greeting: $('signed-greeting'), workspace: $('workspace'),
     select: $('group-select'), group: $('group-panel'), name: $('group-name'),
     session: $('session-label'), form: $('settings-form'), save: $('save'), discard: $('discard'), saveMessages: $('save-messages'), discardMessages: $('discard-messages'),
     change: $('change-state'), modal: $('switch-dialog'),
@@ -20,6 +20,12 @@
   const allowedAutoDelete = Object.freeze([0, 30, 60, 300]);
   const labels = Object.freeze({ verified: 'Tras verificar', all: 'Todas las entradas', off: 'Desactivada' });
   const fields = Object.freeze(['welcomeMode', 'farewell', 'welcomeText', 'farewellText', 'rulesText']);
+  const groupAccessHelp = 'Comprueba que tu cuenta figure como staff y sea administradora actual del grupo con permiso para cambiar su información. El bot también debe ser administrador y el grupo debe estar registrado. Ejecuta /panelapp dentro del grupo objetivo o pide al propietario que revise estos requisitos.';
+  const primaryReason = Object.freeze({
+    PRIMARY_UNCONFIGURED: 'El grupo principal todavía no está vinculado. El propietario del bot debe abrir el chat Ventas Libres, ejecutar /registrargrupo y confirmar. Luego vuelve a abrir /panelapp.',
+    PRIMARY_UNAVAILABLE: 'El grupo principal no pudo comprobarse. Pide al propietario que revise el registro y los permisos del bot en ese grupo. No se añadirá ninguna comunidad diferente.',
+    PRIMARY_FORBIDDEN: 'Tu cuenta está identificada, pero no tiene los permisos de administración necesarios en el grupo principal. Pide al propietario revisar tu rol de staff y tus permisos de cambiar información en Telegram.',
+  });
   const routes = Object.freeze({
     groups: '/api/staff-app/groups',
     group: '/api/staff-app/group',
@@ -56,6 +62,7 @@
   function setBadge(verified) {
     refs.badge.classList.toggle('authenticated', verified);
     refs.badge.querySelector('span').textContent = verified ? 'ACCESO VALIDADO' : 'SIN VALIDAR';
+    if(!verified) refs.greeting.textContent='Tu comunidad, en orden.';
   }
 
   function flash(text, kind = '') {
@@ -129,7 +136,7 @@
     accessState(expired ? 'Sesión vencida' : 'Acceso no autorizado',
       expired
         ? 'Cierra esta Mini App y vuelve a abrirla desde Telegram para validar tu acceso.' + (confirmationInFlight ? ' Si estabas publicando un anuncio, comprueba el grupo en Telegram antes de preparar otro.' : '')
-        : 'Solo puedes acceder si tienes autorización vigente sobre un grupo configurado.',
+        : groupAccessHelp,
       { kicker: 'ACCESO PROTEGIDO' });
   }
 
@@ -311,8 +318,10 @@
       setExpiry(data.expiresIn);
       if (job !== epoch) return;
       setBadge(true);
+      const name=typeof data.displayName==='string'?data.displayName.trim().slice(0,200):'';
+      refs.greeting.textContent = 'Bienvenido, ' + (name || 'administrador') + '.';
       if (!groups.length) {
-        accessState('No hay grupos autorizados', 'No tienes comunidades habilitadas para este panel. Puedes volver a comprobar tus permisos.',
+        accessState('No hay grupos autorizados', primaryReason[data.reason] || groupAccessHelp,
           { retry: true, kicker: 'SIN GRUPOS DISPONIBLES' });
         return;
       }
@@ -367,7 +376,7 @@
       flash(errorText(error) + (groups.length ? ' Selecciona un grupo para intentarlo de nuevo.' : ''), 'bad');
       if (!groups.length) {
         refs.workspace.hidden = true;
-        accessState('Acceso del grupo no disponible', 'No quedan grupos autorizados. Vuelve a comprobar tus permisos.',
+        accessState('Acceso del grupo no disponible', groupAccessHelp,
           { retry: true, kicker: 'SIN GRUPOS DISPONIBLES' });
       }
     } finally {
@@ -406,7 +415,7 @@
         flash(errorText(error), 'bad');
         if (!groups.length) {
           refs.workspace.hidden = true;
-          accessState('Acceso del grupo no disponible', 'Vuelve a comprobar tus permisos.',
+          accessState('Acceso del grupo no disponible', groupAccessHelp,
             { retry: true, kicker: 'ACCESO PROTEGIDO' });
         }
       } else if (error.status === 429) {

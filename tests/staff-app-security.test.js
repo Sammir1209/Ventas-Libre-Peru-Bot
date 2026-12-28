@@ -13,7 +13,7 @@ function signed({id=7,authDate=Math.floor(now/1000),extra={},key=token}={}){
 test('Valid Telegram proof, including signed optional signature field, returns only minimal identity',()=>{
  const auth=verifyInitData(signed({extra:{signature:'fixture-signature'}}),token,now);
  assert.equal(auth.userId,7);assert.equal(auth.expiresAt,now+300000);assert.equal(typeof auth.proof,'string');
- assert.deepEqual(Object.keys(auth).sort(),['expiresAt','proof','userId']);
+ assert.deepEqual(Object.keys(auth).sort(),['displayName','expiresAt','proof','userId']);
 });
 test('Invalid hash, tampering, duplicate fields, malformed URI, absent token fail closed',()=>{
  const raw=signed();for(const incorrect of [raw.replace(/hash=[^&]+/,'hash='+'0'.repeat(64)),raw.replace('Prueba','Otro'),raw+'&auth_date=1700000000',raw+'&unexpected=%ZZ',signed({key:'999:other-test'})])assert.equal(verifyInitData(incorrect,token,now),null);

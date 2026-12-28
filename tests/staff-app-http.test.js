@@ -15,10 +15,10 @@ async function fixture(t,options={}){
  const changes=[],lookups=[],sends=[];let currentTime=now;
  let role='ADMIN',canChange=true,botAdmin=true;
  const groups=[{chat_id:-11,title:'Autorizado',type:'supergroup',tenant_id:null},{chat_id:-12,title:'Otro tenant',type:'supergroup',tenant_id:'other'},{chat_id:-13,title:'Otro grupo',type:'group',tenant_id:null},{chat_id:-14,title:'Excluido',type:'group',tenant_id:null}];
- const db={getAllGroups:async()=>groups,getStaffMember:async id=>id===7?{user_id:7,role,tenant_id:null}:null,getSetting:async()=>null};
+ const db={getAllGroups:async()=>groups,getStaffAppGroups:async id=>groups.filter(g=>Number(g.chat_id)===id),getStaffMember:async id=>id===7?{user_id:7,role,tenant_id:null}:null,getSetting:async()=>null};
  const api={getChatMember:async(id,who)=>{lookups.push([id,who]);if(who===999)return{status:botAdmin?'administrator':'member'};return {status:(id===-11||(options.secondAuthorized&&id===-13))&&who===7?'administrator':'member',can_change_info:canChange};},sendMessage:async(chatId,text,opts)=>{sends.push({chatId,text,opts});if(options.sendFailure)throw Error('synthetic uncertain');return {message_id:100+sends.length};}};
  const presentation={get:async()=>({...state}),update:async(ctx,id,patch)=>{changes.push({id,actor:ctx.from.id,tenant:ctx.tenant||null,patch});Object.assign(state,patch);}};
- const app=express();app.use('/api/staff-app',createStaffAppRouter({db,api,botToken:token,owners:[],origin,presentation,excludedGroupIds:[-14],assistantStatus:{geminiConfigured:true,groqConfigured:false},clock:()=>currentTime,announcementGate:options.gate}));
+ const app=express();app.use('/api/staff-app',createStaffAppRouter({db,api,botToken:token,owners:[],origin,presentation,excludedGroupIds:[-14],assistantStatus:{geminiConfigured:true,groqConfigured:false},clock:()=>currentTime,announcementGate:options.gate,primaryGroupId:'-11'}));
  mountStaffAppFrontend(app,'/nonexistent-fixture-staff-directory');
  const server=await new Promise(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});
  t.after(()=>new Promise(resolve=>server.close(resolve)));
@@ -32,7 +32,7 @@ async function fixture(t,options={}){
 }
 test('Authenticated staff see only eligible, current authorized group; no raw user data',async t=>{
  const f=await fixture(t);const r=await f.post('groups');assert.equal(r.status,200);assert.deepEqual(r.body.groups,[{id:'-11',title:'Autorizado'}]);assert.match(r.cache,/no-store/);
- assert.equal('user' in r.body,false);assert.equal(f.lookups.some(([id])=>id===-12||id===-14),false);
+ assert.equal('user' in r.body,false);assert.equal(r.body.displayName,'Synthetic');assert.equal(f.lookups.some(([id])=>id===-12||id===-14),false);
 });
 test('Unauthorized, wrong origin, invalid signature and expired data denied before Telegram lookups',async t=>{
  const f=await fixture(t);
@@ -65,12 +65,33 @@ test('Frontend route redirects safely and limits unavailable assets; no old auth
  const missing=await fetch(f.base+'/staff-app/');assert.equal(missing.status,404);assert.match(missing.headers.get('content-security-policy'),/https:\/\/telegram\.org/);
  const invalid=await f.post('groups',{}, {headers:{Authorization:'', 'x-admin-key':'fixture-admin'}});assert.equal(invalid.status,401);
 });
-test('Private /staffapp only renders HTTPS web_app for authorized staff',async()=>{
- const handlers={};register({command:(name,handler)=>handlers[name]=handler},{db:{getStaffMember:async()=>null},owners:[7],location:{url:origin+'/staff-app/'}});
+test('Private aliases render HTTPS WebApp only for authorized staff; group uses private deep link',async()=>{
+ const handlers={};register({command:(name,handler)=>handlers[name]=handler,callbackQuery:()=>{}},{db:{getStaffMember:async()=>null},owners:[7],location:{url:origin+'/staff-app/'}});
+ const effects=[];const ctx={chat:{type:'private'},from:{id:7},me:{username:'fixtureStaffBot'},reply:async(...args)=>effects.push(args)};
+ await handlers.staffapp(ctx);await handlers.panelapp(ctx);
+ for(const reply of effects)assert.equal(reply[1].reply_markup.inline_keyboard[0][0].web_app.url,origin+'/staff-app/');
+ await handlers.staffapp({...ctx,from:{id:8}});assert.equal(effects[2].length,1);
+ await handlers.panelapp({...ctx,chat:{type:'supergroup'}});
+ assert.equal(effects[3][1].reply_markup.inline_keyboard[0][0].url,'https://t.me/fixtureStaffBot?start=panelapp');
+ assert.equal(effects[3][1].reply_markup.inline_keyboard[0][0].web_app,undefined);
+ await handlers.panelapp({...ctx,chat:{type:'group'},from:{id:8}});assert.equal(effects[4].length,1);
+});
+test('Narrow /start panelapp deep link launches only the private app and delegates unrelated start',async()=>{
+ const handlers={};register({command:(name,handler)=>handlers[name]=handler,callbackQuery:()=>{}},{db:{getStaffMember:async()=>null},owners:[7],location:{url:origin+'/staff-app/'}});
  const effects=[];const ctx={chat:{type:'private'},from:{id:7},reply:async(...args)=>effects.push(args)};
- await handlers.staffapp(ctx);assert.equal(effects[0][1].reply_markup.inline_keyboard[0][0].web_app.url,origin+'/staff-app/');
- await handlers.staffapp({...ctx,from:{id:8}});assert.equal(effects[1].length,1);
- await handlers.staffapp({...ctx,chat:{type:'group'}});assert.equal(effects.length,2);
+ let delegated=0;
+ await handlers.start({...ctx,match:'panelapp'},async()=>delegated++);
+ assert.equal(effects[0][1].reply_markup.inline_keyboard[0][0].web_app.url,origin+'/staff-app/');
+ await handlers.start({...ctx,match:'otra-ruta'},async()=>delegated++);
+ await handlers.start({...ctx,match:''},async()=>delegated++);
+ assert.equal(delegated,2);assert.equal(effects.length,1);
+ await handlers.start({...ctx,match:'panelapp',from:{id:8}},async()=>delegated++);
+ assert.equal(effects.length,2);assert.equal(effects[1].length,1);assert.equal(delegated,2);
+});
+test('Invalid Telegram username fallback cannot construct an external group button',async()=>{
+ const handlers={};register({command:(name,handler)=>handlers[name]=handler,callbackQuery:()=>{},api:{getMe:async()=>({username:'bad/https://outside.example'})}},{db:{},owners:[7],location:{url:origin+'/staff-app/'}});
+ const effects=[];const ctx={chat:{type:'supergroup'},from:{id:7},me:{username:'bad?x'},reply:async(...args)=>effects.push(args)};
+ await handlers.panelapp(ctx);assert.equal(effects[0].length,1);assert.match(effects[0][0],/privado/);
 });
 const {createPublicationGate}=require('../src/modules/announcements/publicationGate');
 async function preview(f,body={groupId:'-11',title:'Aviso de prueba',body:'Contenido sintético de la comunidad.'},overrides={}){
@@ -113,7 +134,7 @@ test('Cancel and duplicate confirmations cannot publish after nonce is consumed'
 });
 test('Nonce cannot be moved to another authorized group or another signed session',async t=>{
  const f=await fixture(t,{secondAuthorized:true});const p=await preview(f);
- const wrong=await f.post('announcement/confirm',{groupId:'-13',confirmNonce:p.body.confirmNonce});assert.equal(wrong.status,409);
+ const wrong=await f.post('announcement/confirm',{groupId:'-13',confirmNonce:p.body.confirmNonce});assert.equal(wrong.status,403);
  const differentProof=await f.post('announcement/confirm',{groupId:'-11',confirmNonce:p.body.confirmNonce},{headers:{Authorization:signed(7,now-1000)}});
  assert.equal(differentProof.status,409);assert.equal(f.sends.length,0);
  assert.equal((await f.post('announcement/confirm',{groupId:'-11',confirmNonce:p.body.confirmNonce})).status,200);

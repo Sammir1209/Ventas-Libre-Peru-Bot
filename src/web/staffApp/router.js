@@ -4,6 +4,7 @@ const {randomBytes,createHash}=require('node:crypto');
 const {verifyInitData,mainBotId,hasStaffAuthority,eligibleGroup,canManageRegisteredGroup}=require('../../modules/staffApp/security');
 const {createWebAnnouncements}=require('./announcements');
 const {createPublicationGate}=require('../../modules/announcements/publicationGate');
+const {resolvePrimaryGroup}=require('../../modules/staffApp/primaryGroup');
 function plainObject(value){return value&&typeof value==='object'&&!Array.isArray(value)&&Object.getPrototypeOf(value)===Object.prototype;}
 function allowedKeys(obj,keys){return plainObject(obj)&&Object.keys(obj).every(k=>keys.includes(k));}
 const SETTINGS_KEYS=['welcomeMode','farewell','welcomeText','farewellText','rulesText'];
@@ -31,7 +32,7 @@ function limitWindow(map,key,now,count,max=60_000){
   if(record.count>=count)return false;
   record.count++;return true;
 }
-function createStaffAppRouter({db,api,botToken,owners=[],origin,presentation,excludedGroupIds=[],assistantStatus={},clock=Date.now,announcementGate=createPublicationGate()}){
+function createStaffAppRouter({db,api,botToken,owners=[],origin,presentation,excludedGroupIds=[],assistantStatus={},clock=Date.now,announcementGate=createPublicationGate(),primaryGroupId=process.env.STAFF_APP_PRIMARY_GROUP_ID}){
   const router=express.Router(),botId=mainBotId(botToken);
   const announcements=createWebAnnouncements({api,clock,gate:announcementGate});
   const nonces=new Map(),requestLimits=new Map(),anonymousLimits=new Map(),locks=new Set();
@@ -58,13 +59,16 @@ function createStaffAppRouter({db,api,botToken,owners=[],origin,presentation,exc
     if(!await hasStaffAuthority(db,owners,req.staffAppAuth.userId))return error(res,403,'FORBIDDEN','No tienes permiso de administración para este panel.');
     next();
   });
-  async function allGroups(chatId=null){
-    const groups=db.getStaffAppGroups?await db.getStaffAppGroups(chatId):await db.getAllGroups(null);
-    return Array.isArray(groups)?groups.filter(g=>eligibleGroup(g,excluded)):[];
+  async function allGroups(chatId){
+    if(!Number.isSafeInteger(chatId)||chatId>=0||!db.getStaffAppGroups)return [];
+    const groups=await db.getStaffAppGroups(chatId);
+    return Array.isArray(groups)?groups.filter(g=>Number(g.chat_id)===chatId&&eligibleGroup(g,excluded)):[];
   }
   const groupView=g=>({id:String(g.chat_id),title:safeTitle(g.title||g.chat_title)});
   async function authorizedGroup(auth,groupId){
-    const group=(await allGroups(Number(groupId))).find(g=>String(g.chat_id)===groupId);
+    const primary=await resolvePrimaryGroup(db,primaryGroupId);
+    if(primary.status!=='set'||String(primary.id)!==groupId)return null;
+    const group=(await allGroups(primary.id)).find(g=>String(g.chat_id)===groupId);
     if(!group||!await canManageRegisteredGroup(api,group,auth.userId,botId,excluded))return null;
     return group;
   }
@@ -93,14 +97,14 @@ function createStaffAppRouter({db,api,botToken,owners=[],origin,presentation,exc
     const auth=req.staffAppAuth;
     if(!allowedKeys(req.body,[]))return error(res,400,'INPUT','Solicitud inválida.');
     if(!limitWindow(requestLimits,auth.userId+':list',clock(),3))return error(res,429,'RATE','Actualiza la lista dentro de un minuto.');
-    const groups=[];
     try{
-      const candidates=await allGroups();
-      // Limit Telegram lookups; do not enumerate members or profiles.
-      for(const group of candidates.slice(0,20)){
-        if(await canManageRegisteredGroup(api,group,auth.userId,botId,excluded))groups.push(groupView(group));
-      }
-      return res.json({ok:true,groups,expiresIn:expiresIn(auth),truncated:candidates.length>20});
+      const primary=await resolvePrimaryGroup(db,primaryGroupId);
+      if(primary.status==='unset')return res.json({ok:true,groups:[],displayName:auth.displayName,expiresIn:expiresIn(auth),reason:'PRIMARY_UNCONFIGURED',guidance:'Pide al propietario del bot ejecutar /registrargrupo dentro de la comunidad principal de Ventas Libres y confirmar el alta.'});
+      if(primary.status!=='set')return res.json({ok:true,groups:[],displayName:auth.displayName,expiresIn:expiresIn(auth),reason:'PRIMARY_UNAVAILABLE',guidance:'La configuración de la comunidad principal no está disponible o contiene un conflicto. Solicita revisión al propietario del bot.'});
+      const group=(await allGroups(primary.id)).find(g=>Number(g.chat_id)===primary.id);
+      if(!group)return res.json({ok:true,groups:[],displayName:auth.displayName,expiresIn:expiresIn(auth),reason:'PRIMARY_UNAVAILABLE',guidance:'La comunidad principal todavía no tiene registro autorizado. El propietario debe ejecutar /registrargrupo dentro de ese grupo.'});
+      if(!await canManageRegisteredGroup(api,group,auth.userId,botId,excluded))return res.json({ok:true,groups:[],displayName:auth.displayName,expiresIn:expiresIn(auth),reason:'PRIMARY_FORBIDDEN',guidance:'Telegram no confirma tus permisos administrativos o los del bot en la comunidad principal. Pide al creador revisar los permisos.'});
+      return res.json({ok:true,groups:[groupView(group)],displayName:auth.displayName,expiresIn:expiresIn(auth),truncated:false});
     }catch{return error(res,503,'UNAVAILABLE','No se pudo consultar el panel. Reintenta más tarde.');}
   });
   router.post('/group',async(req,res)=>{

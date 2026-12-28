@@ -120,6 +120,22 @@ class StaffApp(unittest.TestCase):
         page.select_option('#group-select', group['id'])
         page.wait_for_selector('#group-panel:not([hidden])')
 
+    def test_signed_display_name_welcomes_after_authorization(self):
+        page,calls,errors=self.make_page(route_handler=lambda path, body,c:
+            (200, {'ok':True,'groups':[],'displayName':'Nombre Visible <demo>','reason':'PRIMARY_UNCONFIGURED','expiresIn':299}) if path=='groups' else None)
+        expect(page.locator('#signed-greeting')).to_have_text('Bienvenido, Nombre Visible <demo>.')
+        self.assertEqual(page.locator('#signed-greeting').locator('demo').count(),0)
+        self.assertEqual(errors,[])
+
+    def test_primary_unconfigured_explains_exact_registration_command(self):
+        page, calls, errors = self.make_page(width=390, height=844, route_handler=lambda path, body, c:
+            (200, {'ok': True, 'groups': [], 'reason':'PRIMARY_UNCONFIGURED', 'expiresIn':299}) if path == 'groups' else None)
+        expect(page.locator('#access-title')).to_have_text('No hay grupos autorizados')
+        self.assertIn('/registrargrupo',page.locator('#access-detail').inner_text())
+        self.assertIn('Ventas Libres',page.locator('#access-detail').inner_text())
+        self.assertTrue(page.locator('#workspace').is_hidden())
+        self.assertEqual([call[0] for call in calls], ['groups'])
+
     def test_outside_telegram_never_calls_api(self):
         page, calls, errors = self.make_page(telegram=False)
         self.assertIn('Abre el panel desde Telegram', page.locator('#access-title').inner_text())
@@ -127,6 +143,31 @@ class StaffApp(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertEqual(errors, [])
         self.assertEqual(page.evaluate('localStorage.length + sessionStorage.length'), 0)
+
+    def test_empty_groups_show_original_logo_and_concrete_authorized_next_steps(self):
+        page, calls, errors = self.make_page(width=390, height=844, route_handler=lambda path, body, c:
+            (200, {'ok': True, 'groups': [], 'expiresIn': 299}) if path == 'groups' else None)
+        expect(page.locator('#access-title')).to_have_text('No hay grupos autorizados')
+        guidance = page.locator('#access-detail').inner_text()
+        for item in ('staff', 'administradora actual', 'cambiar su información', 'bot también debe ser administrador',
+                     'grupo debe estar registrado', '/panelapp', 'propietario'):
+            self.assertIn(item, guidance)
+        self.assertTrue(page.locator('#workspace').is_hidden())
+        self.assertTrue(page.locator('#retry').is_visible())
+        self.assertEqual(page.locator('#group-select option').count(), 1)
+        self.assertEqual([call[0] for call in calls], ['groups'])
+        for selector in ('.mobile-brand img.brand-mark', '#access img.brand-access'):
+            image = page.locator(selector)
+            expect(image).to_be_visible()
+            self.assertEqual(image.get_attribute('alt'), 'Logo de Ventas Libre Perú, Año Nuevo 2027')
+            self.assertTrue(image.evaluate('(el)=>el.complete && el.naturalWidth > 0'))
+            self.assertEqual(image.get_attribute('src'), '/staff-app/brand.svg')
+        self.assertTrue(page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'))
+        shot_dir = os.environ.get('ANNOUNCEMENT_SCREENSHOTS')
+        if shot_dir:
+            Path(shot_dir).mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=str(Path(shot_dir) / 'empty-groups-logo-390.png'))
+        self.assertEqual(errors, [])
 
     def test_authenticated_desktop_edits_only_changed_fields(self):
         page, calls, errors = self.make_page()

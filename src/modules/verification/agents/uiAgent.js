@@ -8,33 +8,70 @@ function displayName(user) {
 function validFolderLink(url) {
   return typeof url === 'string' && /^https:\/\/t\.me\/addlist\/[A-Za-z0-9_-]+\/?$/.test(url) ? url : null;
 }
+function validJoinLink(url) {
+  return typeof url==='string'&&/^https:\/\/t\.me\/(?:\+[\w-]+|joinchat\/[\w-]+|[a-zA-Z][a-zA-Z0-9_]{3,31})\/?$/.test(url)?url:null;
+}
+const label=value=>buttonLabel(value,{decoration:DECORATION.sansBold});
+function requirementsText(chats,folderLink) {
+  const list=Array.isArray(chats)?chats:null;
+  if(validFolderLink(folderLink)){
+    if(list===null)return ['Abre la carpeta oficial. Si no se puede comprobar la membresía, consulta al equipo.'];
+    if(!list.length)return ['No hay comunidades adicionales requeridas.'];
+    return [`Completa el ingreso mediante la carpeta oficial. Comunidades por comprobar: <b>${list.length}</b>.`];
+  }
+  if(list===null)return ['La lista no está disponible en este momento. Reintenta o consulta al equipo.'];
+  if(!list.length)return ['No hay comunidades adicionales requeridas.'];
+  return list.map((chat,i)=>`${i+1}. ${escapeHtml(chat.title)}`);
+}
+async function answerVerificationInfo(ctx,answer=(current,opts)=>current.answerCallbackQuery(opts)){
+  const userId=Number(ctx?.match?.[1]);
+  if(!Number.isSafeInteger(userId)||userId<=0||userId!==ctx.from?.id){
+    return answer(ctx,{text:'Este botón pertenece a otro miembro.',show_alert:true});
+  }
+  // Neutral, private callback alert only; no database, permissions or membership changes.
+  return answer(ctx,{text:'Abre los enlaces oficiales y vuelve al aviso de tu grupo. Al pulsar VERIFICAR, el bot comprueba la membresía configurada; la carpeta por sí sola no confirma el acceso.',show_alert:true});
+}
 class UIAgent {
   static validFolderLink(url) { return validFolderLink(url); }
-  static renderWelcomeMessage(user, communityName = 'Ventas Libres Perú', chats = null) {
-    const list = Array.isArray(chats) ? chats : null;
+  static answerVerificationInfo(ctx,answer) { return answerVerificationInfo(ctx,answer); }
+  static renderWelcomeMessage(user, communityName = 'Ventas Libres Perú', chats = null, folderLink = null) {
     return [
-      '✦ ' + heading('Te damos la bienvenida', { decoration: DECORATION.sansBoldItalic }),
+      '✦ ' + heading('Verificación de ingreso', { decoration: DECORATION.sansBoldItalic }),
       '━━━━━━━━━━━━━━━━━━',
       `Hola, <b>${displayName(user)}</b>.`,
-      `Estás entrando a <b>${escapeHtml(communityName)}</b>.`,
+      `Completa tu ingreso a <b>${escapeHtml(communityName)}</b>.`,
       '',
-      '1 · ' + sectionTitle('Completa tu ingreso', { decoration: DECORATION.smallCaps }),
-      ...(list === null ? ['No pudimos mostrar la lista en este momento. Reintenta o pide ayuda a un administrador.'] : list.length ? list.map((chat, i) => `${i + 1}. ${escapeHtml(chat.title)}`) : ['No hay comunidades adicionales requeridas.']),
+      ...requirementsText(chats,folderLink),
       '',
-      '2 · ' + sectionTitle('Confirma la membresía', { decoration: DECORATION.smallCaps }),
-      'Cuando hayas terminado, pulsa «Ya me uní».',
-      '',
-      '<i>La comprobación se hará únicamente sobre las comunidades configuradas por la administración.</i>',
+      'Cuando termines, pulsa <b>VERIFICAR</b>.',
+      '<i>La comprobación se realiza únicamente sobre las comunidades configuradas por la administración.</i>',
     ].join('\n');
   }
-  static renderWelcomeKeyboard(userId, chats = null, folderLink = null) {
+  static renderRequiredChannelsMessage(chats=null,folderLink=null) {
+    return [
+      '✦ ' + heading('Verificación de membresía',{decoration:DECORATION.sansBoldItalic}),
+      '━━━━━━━━━━━━━━━━━━',
+      '',
+      ...requirementsText(chats,folderLink),
+      '',
+      'Vuelve al aviso de ingreso de tu grupo para confirmar la membresía.',
+    ].join('\n');
+  }
+  static renderWelcomeKeyboard(userId, chats = null, folderLink = null, {verifyCallback=`verify:${userId}`}={}) {
     const kb = new InlineKeyboard();
-    const folder = validFolderLink(folderLink);
-    if (folder) kb.url(buttonLabel('📁 Carpeta de grupos', { decoration: DECORATION.sansBold }), folder).row();
-    for (const chat of Array.isArray(chats) ? chats : []) {
-      if (chat.url) kb.url(String(chat.title).slice(0, 55), chat.url).row();
+    const folder = validFolderLink(folderLink), infoData=`verify_info:${userId}`;
+    if (folder) {
+      // A valid configured folder is the only join shortcut. Actual membership
+      // checks still use the full configured chat list, never this button.
+      kb.url(label('UNIRSE'), folder).text(label('INFO'), infoData).row();
+    } else {
+      for (const chat of Array.isArray(chats) ? chats : []) {
+        const url=validJoinLink(chat.url);
+        if (url) kb.url(String(chat.title||'Comunidad').slice(0,55),url).row();
+      }
+      kb.text(label('INFO'),infoData).row();
     }
-    return kb.text(buttonLabel('✓ Ya me uní', { decoration: DECORATION.sansBold }), `verify:${userId}`).success();
+    return kb.text(label('VERIFICAR'),verifyCallback).success();
   }
   static renderSuccessMessage(user, communityName = 'Ventas Libres Perú') {
     const name = displayName(user);

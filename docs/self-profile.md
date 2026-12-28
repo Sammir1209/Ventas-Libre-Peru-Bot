@@ -20,3 +20,19 @@ Pruebas: `node --test tests/self-profile.test.js` (dependencias Node instaladas)
 - La foto y el ID propios no se añaden al texto público, a captions, a tarjetas de grupo o a rutas web. El logotipo estático local puede estar en caché; ninguna foto personal se almacena.
 
 Referencias: [getUserProfilePhotos](https://core.telegram.org/bots/api#getuserprofilephotos), [getFile](https://core.telegram.org/bots/api#getfile), [Lucide](https://lucide.dev/).
+
+
+## Texto nativo y acciones de la ficha
+
+La imagen va acompañada de la información en el caption nativo de Telegram: nombre completo visible, @usuario, rol general y estado no consultado; únicamente en privado, el ID de la cuenta que ejecuta el comando. El caption no transforma el Unicode, no usa HTML interpolado y mantiene los caracteres visibles originales (solo elimina controles direccionales/no visibles y limita la entrada). Si no se puede generar o entregar la imagen, se utiliza exactamente ese texto.
+
+El dibujo de nombres registra las fuentes Arial, Segoe UI, Segoe UI Symbol y Segoe UI Emoji ya incluidas. La selección de familias usa rangos de cobertura de sus tablas Unicode; puede renderizar caracteres matemáticos decorativos, acentos y muchos emoji. La normalización NFKC se usa solo como alternativa en la imagen cuando un glifo no está cubierto. Para escrituras o secuencias que no tengan cobertura se muestra «Nombre en el texto» (o iniciales neutrales), no cuadros de sustitución. No hay una garantía universal de cobertura de todos los alfabetos o secuencias emoji; Telegram conserva el nombre original en el caption.
+
+Botones nativos:
+- **Verificar:** alerta privada que vuelve a consultar solamente la membresía actual y rol general del grupo registrado; en privado indica que no se ha consultado un grupo. No representa una validación global de confianza.
+- **Ocultar:** elimina únicamente el mensaje de la ficha fabricado por este bot, no el mensaje original del participante.
+- **Perfil:** abre el @usuario público visible. Solo para la propia ficha privada, si no hay @usuario, puede enlazar al ID propio. No enlaza identificadores ocultos de otros participantes.
+
+Los callbacks de Verificar/Ocultar tienen caducidad de tres minutos, se vinculan al solicitante, grupo/chat, mensaje, bot y objetivo exactos, vuelven a comprobar los permisos/membresía y conservan únicamente metadatos temporales acotados en memoria. No recuperan datos históricos, listas, reputación ni otros grupos. El fondo continúa siendo un diseño propio basado en el nombre: el Bot API puede comunicar un color o emoji de perfil, pero no ofrece una imagen de banner de perfil arbitraria en ese campo. No se solicita ni se reconstruye ese fondo externo.
+
+Se añadieron pruebas de caracteres estilizados y caption Unicode, fallback de fuentes, botones y vínculos, expiración y comprobaciones de actor/chat/mensaje, pérdida de permisos y ocultación exacta (todo con datos ficticios y transporte simulado).

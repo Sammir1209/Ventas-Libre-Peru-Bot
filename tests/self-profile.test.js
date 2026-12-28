@@ -7,7 +7,9 @@ const { Bot } = require('grammy');
 const { selfProfile, cleanName, renderSelfProfile, textSelfProfile } = require('../src/modules/selfProfile/card');
 const { getOwnAvatar, boundedImage } = require('../src/modules/selfProfile/avatar');
 const { createCanvas, loadImage } = require('@napi-rs/canvas');
-const { createHandler, createInfoHandler, ownPrivateChat, memberRole, register } = require('../src/modules/selfProfile/handler');
+const { prepareIdentity }=require('../src/modules/selfProfile/identityText');
+const { createProfileActions }=require('../src/modules/selfProfile/actions');
+const { createHandler, createInfoHandler, ownPrivateChat, memberRole, authorizeCurrentGroup, register } = require('../src/modules/selfProfile/handler');
 
 const SELF = { id: 101, is_bot: false, first_name: 'Lucía', last_name: 'Mendoza', username: 'lucia_demo' };
 const OTHER = { id: 203, is_bot: false, first_name: 'Álex', last_name: 'Torres', username: 'alex_demo' };
@@ -17,7 +19,7 @@ const BOT = { id: 333, is_bot: true, first_name: 'Fixture', username: 'fixture_b
 function privateContext(extra = {}) {
   const replies = [], photos = [];
   return { replies, photos, ctx: {
-    from: SELF, chat: { id: SELF.id, type: 'private' }, message: { chat: { id: SELF.id } },
+    from: SELF, me: BOT, chat: { id: SELF.id, type: 'private' }, message: { chat: { id: SELF.id } },
     match: '', async reply(text, options) { replies.push({ text, options }); },
     async replyWithPhoto(photo, options) { photos.push({ photo, options }); },
     ...extra,
@@ -94,7 +96,9 @@ test('/miperfil private command uses only invoking account, not arguments or rep
   assert.deepEqual(renderer.renders, [[SELF, {showOwnId:true, avatar:null}]]);
   assert.equal(photos.length, 1); assert.equal(replies.length, 0);
   assert.equal(photos[0].options.protect_content, true);
-  assert.match(photos[0].options.caption, /personal/);
+  assert.match(photos[0].options.caption, /personal/i);
+  assert.match(photos[0].options.caption, /Nombre: Lucía Mendoza/);
+  assert.deepEqual(photos[0].options.reply_markup.inline_keyboard[0].map(x=>x.text),['Verificar','Ocultar','Perfil']);
 });
 
 test('/miperfil rejects group, mismatched private chat, missing sender and bot', async () => {
@@ -152,7 +156,9 @@ test('registered group reply: admin, bot and target memberships checked in exact
   assert.deepEqual(ids, [CHAT]);
   assert.deepEqual(reads, [[CHAT, BOT.id], [CHAT, SELF.id], [CHAT, OTHER.id]]);
   assert.deepEqual(renderer.renders, [[OTHER, { groupRole: 'Miembro' }]]);
-  assert.match(photos[0].options.caption, /esta comunidad/);
+  assert.match(photos[0].options.caption, /esta comunidad/i);
+  assert.match(photos[0].options.caption,/Usuario: @alex_demo/);
+  assert.doesNotMatch(photos[0].options.caption,/ID de Telegram:|203/);
   assert.equal(photos[0].options.protect_content, true);
 });
 
@@ -218,6 +224,8 @@ test('real grammY dispatch intercepts /info before legacy registration, mock API
     calls.push(method);
     assert.equal(method, 'sendPhoto');
     assert.equal(payload.chat_id, SELF.id);
+    assert.match(payload.caption,/Nombre: Lucía Mendoza/);
+    assert.deepEqual(payload.reply_markup.inline_keyboard[0].map(x=>x.text),['Verificar','Ocultar','Perfil']);
     return { ok: true, result: { message_id: 1, date: 0, chat: { id: SELF.id, type: 'private' } } };
   });
   let legacy = 0;
@@ -304,7 +312,7 @@ test('private commands pass only own avatar and ID to rendering; public group is
   assert.equal(avatarCalls,2);
   assert.deepEqual(renderer.renders,[[SELF,{showOwnId:true,avatar:png}],
     [SELF,{showOwnId:true,avatar:png}],[OTHER,{groupRole:'Miembro'}]]);
-  assert.doesNotMatch(priv.photos[0].options.caption,/101|ID de Telegram/);
+  assert.match(priv.photos[0].options.caption,/ID de Telegram: 101/);
   assert.doesNotMatch(group.photos[0].options.caption,/203|ID de Telegram/);
   // Even accidental additional options cannot affect a group card.
   const a=await renderSelfProfile(OTHER,{groupRole:'Miembro'});
@@ -313,4 +321,128 @@ test('private commands pass only own avatar and ID to rendering; public group is
   const privateAvatar=await renderSelfProfile(SELF,{showOwnId:true,avatar:png});
   const privateInitials=await renderSelfProfile(SELF,{showOwnId:true});
   assert.notDeepEqual(privateAvatar,privateInitials);
+});
+
+
+test('styled Unicode, accents and emoji use registered families; unsupported script is explicitly referred to native text',async()=>{
+  const styled='𝗟𝘂𝗰𝗶́𝗮 🦅';
+  const prepared=prepareIdentity(styled);
+  assert.equal(prepared.complete,true);
+  assert.ok(prepared.runs.some(r=>r.family.alias==='VLPSymbol'));
+  assert.ok(prepared.runs.some(r=>r.family.alias==='VLPEmoji'));
+  assert.equal(prepareIdentity('Ángel Ω Ж').complete,true);
+  assert.equal(prepareIdentity('山田太郎').complete,false);
+  assert.equal(prepareIdentity('山田太郎').text,'Nombre en el texto');
+  const user={...SELF,first_name:styled,last_name:'Álex <literal>  山田',username:'lucia_demo'};
+  const txt=textSelfProfile(user,{showOwnId:true});
+  assert.ok(txt.includes('Nombre: '+styled+' Álex <literal>  山田'));
+  const image=await loadImage(await renderSelfProfile(user,{showOwnId:true}));
+  assert.equal(image.width,600);
+  const renderer=fakeRenderer(), {ctx,photos}=privateContext({from:user});
+  await createHandler(renderer)(ctx);
+  assert.equal(photos[0].options.caption,txt);
+  assert.equal(photos[0].options.parse_mode,undefined);
+});
+
+function callbackContext({chatId=CHAT,scope='group',actor=SELF,messageId=77,
+  bot=BOT,author=BOT,token,action='verify',api={},...rest}={}){
+  const alerts=[];
+  const ctx={
+    from:actor,me:bot,chat:{id:chatId,type:scope==='private'?'private':'supergroup'},
+    callbackQuery:{data:'vlp-profile:'+action+':'+token,from:actor,message:{
+      message_id:messageId,from:author,chat:{id:chatId,type:scope==='private'?'private':'supergroup'}}},
+    api,async answerCallbackQuery(value){alerts.push(value);},...rest,
+  };
+  return {ctx,alerts};
+}
+
+test('group card buttons disclose only visible username; verification rechecks exact current membership and general role',async()=>{
+  let checks=0;
+  const actions=createProfileActions({authorizeGroup:async(ctx,chat,target)=>{
+    checks++;
+    assert.deepEqual([ctx.from.id,chat,target],[SELF.id,CHAT,OTHER.id]);
+    return 'Miembro';
+  }});
+  const {ctx}=groupContext();
+  const ticket=actions.prepare(ctx,OTHER,{groupRole:'Miembro'});
+  const row=ticket.markup.inline_keyboard[0];
+  assert.deepEqual(row.map(x=>x.text),['Verificar','Ocultar','Perfil']);
+  assert.equal(row[2].url,'https://t.me/alex_demo');
+  assert.doesNotMatch(JSON.stringify(row),/203/);
+  actions.bind(ticket,{message_id:77,chat:{id:CHAT},from:BOT});
+  const valid=callbackContext({token:ticket.token});
+  await actions.handle(valid.ctx);
+  assert.equal(checks,1);
+  assert.equal(valid.alerts[0].show_alert,true);
+  assert.match(valid.alerts[0].text,/Membresía actual confirmada.*Miembro/);
+  assert.doesNotMatch(valid.alerts[0].text,/203|reputación/);
+});
+
+test('public no-username profile has no hidden numeric link; self private may link to itself',()=>{
+  const actions=createProfileActions();
+  const {ctx}=groupContext();
+  assert.deepEqual(actions.prepare(ctx,{...OTHER,username:undefined},{groupRole:'Miembro'}).markup.inline_keyboard[0]
+    .map(x=>x.text),['Verificar','Ocultar']);
+  const priv=privateContext({from:{...SELF,username:undefined}}).ctx;
+  const row=actions.prepare(priv,{...SELF,username:undefined},{showOwnId:true}).markup.inline_keyboard[0];
+  assert.equal(row[2].url,'tg://user?id=101');
+});
+
+test('callback cannot cross actor, chat, message, bot or expiry; hide deletes exact bound card only',async()=>{
+  let check=0,clock=0;const deleted=[];
+  const actions=createProfileActions({now:()=>clock,authorizeGroup:async()=>{check++;return 'Miembro';}});
+  const ticket=actions.prepare(groupContext().ctx,OTHER,{groupRole:'Miembro'});
+  actions.bind(ticket,{message_id:77,chat:{id:CHAT},from:BOT});
+  for(const bad of [{actor:OTHER},{chatId:-999},{messageId:88},{author:SELF},{bot:{...BOT,id:999}}]){
+    const x=callbackContext({token:ticket.token,action:'hide',api:{deleteMessage(){throw Error('must not delete');}},...bad});
+    await actions.handle(x.ctx);assert.match(x.alerts[0].text,/no te corresponde/);
+  }
+  assert.equal(check,0);
+  const good=callbackContext({token:ticket.token,action:'hide',api:{async deleteMessage(c,m){deleted.push([c,m]);return true;}}});
+  await actions.handle(good.ctx);assert.deepEqual(deleted,[[CHAT,77]]);
+  assert.equal(good.alerts[0].text,'Ficha ocultada.');
+  await actions.handle(good.ctx);assert.equal(deleted.length,1);
+  const expired=actions.prepare(groupContext().ctx,OTHER,{groupRole:'Miembro'});
+  actions.bind(expired,{message_id:77,chat:{id:CHAT},from:BOT});
+  clock=3*60*1000+1;
+  const late=callbackContext({token:expired.token});
+  await actions.handle(late.ctx);assert.match(late.alerts[0].text,/expiró/);
+  assert.equal(check,1);
+});
+
+test('actual authorization helper rechecks admin and target; revoked access prevents verification and hide',async()=>{
+  let authority=true,reads=[];
+  const actions=createProfileActions({authorizeGroup:(ctx,chat,target)=>authorizeCurrentGroup(ctx,chat,target,async()=>true)});
+  const ticket=actions.prepare(groupContext().ctx,OTHER,{groupRole:'Miembro'});
+  actions.bind(ticket,{message_id:77,chat:{id:CHAT},from:BOT});
+  const x=callbackContext({token:ticket.token,action:'verify',api:{
+    async getChatMember(chat,id){
+      reads.push([chat,id]);
+      if(id===BOT.id)return {user:BOT,status:'administrator'};
+      if(id===SELF.id)return {user:SELF,status:authority?'administrator':'member'};
+      return {user:OTHER,status:'member'};
+    },
+    async deleteMessage(){throw Error('unexpected delete');}
+  }});
+  await actions.handle(x.ctx);assert.match(x.alerts[0].text,/confirmada/);
+  assert.deepEqual(reads,[[CHAT,BOT.id],[CHAT,SELF.id],[CHAT,OTHER.id]]);
+  authority=false;reads=[];
+  x.ctx.callbackQuery.data='vlp-profile:hide:'+ticket.token;
+  await actions.handle(x.ctx);assert.match(x.alerts[1].text,/No se pudo confirmar/);
+  assert.deepEqual(reads,[[CHAT,BOT.id],[CHAT,SELF.id]]);
+});
+
+test('private verification performs no membership lookup, fallback text retains buttons',async()=>{
+  let checks=0;
+  const actions=createProfileActions({authorizeGroup:async()=>{checks++;throw Error('must not query');}});
+  const {ctx,replies}=privateContext({reply:async function(text,options){replies.push({text,options});return {message_id:77,chat:{id:SELF.id},from:BOT};}});
+  await createHandler({actions,render(){throw Error('image failed');}})(ctx);
+  const row=replies[0].options.reply_markup.inline_keyboard[0];
+  assert.deepEqual(row.map(x=>x.text),['Verificar','Ocultar','Perfil']);
+  const token=row[0].callback_data.split(':')[2];
+  const x=callbackContext({token,chatId:SELF.id,scope:'private'});
+  await actions.handle(x.ctx);
+  assert.equal(checks,0);
+  assert.match(x.alerts[0].text,/Ficha propia en privado/);
+  assert.match(replies[0].text,/ID de Telegram: 101/);
 });

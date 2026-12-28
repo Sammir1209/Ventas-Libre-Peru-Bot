@@ -65,3 +65,7 @@ dialog{background:#1e2022;color:var(--text);border:1px solid #494b4c;border-radi
   .announcement-form{grid-row:2}
   .announcement-steps{grid-row:3;margin-top:0}
 }
+/* Compact original VLP New Year identity; same-origin vector, no remote assets. */
+img.brand-mark{display:block;object-fit:contain;flex:none;background:#0d0b0a;border:1px solid #654323;border-radius:13px;padding:1px;color:inherit}
+img.brand-access{display:block;object-fit:contain;flex:none;background:#0d0b0a;border:1px solid #694726;padding:1px}
+@media(max-width:760px){img.brand-mark{border-radius:11px}img.brand-access{border-radius:13px}}

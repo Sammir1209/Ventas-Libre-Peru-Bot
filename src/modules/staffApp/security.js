@@ -27,7 +27,8 @@ function verifyInitData(raw,botToken,now=Date.now()){
   try{user=JSON.parse(fields.get('user')||'null');}catch{return null;}
   if(!user||!Number.isSafeInteger(user.id)||user.id<=0||user.id>=2**52||user.is_bot===true)return null;
   // Only an opaque digest of proof binds a short-lived one-use mutation nonce.
-  return {userId:user.id,expiresAt:(authDate+MAX_AUTH_AGE_SECONDS)*1000,proof:createHash('sha256').update(computed).digest('hex')};
+  const displayName=Array.from([user.first_name,user.last_name].filter(v=>typeof v==='string').join(' ').replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,'').trim()).slice(0,100).join('');
+  return {userId:user.id,displayName,expiresAt:(authDate+MAX_AUTH_AGE_SECONDS)*1000,proof:createHash('sha256').update(computed).digest('hex')};
 }
 function appLocation(env=process.env){
   const configured=env.STAFF_APP_URL||env.RENDER_EXTERNAL_URL||PUBLIC_RENDER_ORIGIN;

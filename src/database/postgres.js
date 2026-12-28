@@ -1585,6 +1585,81 @@ async function getStaffAppGroups(chatId = null) {
   return [];
 }
 
+// Individually check current group registration without disclosing foreign tenant metadata.
+async function getStaffAppGroupRegistrationStatus(chatId) {
+  if (!Number.isSafeInteger(chatId) || chatId >= 0) return 'unavailable';
+  let row;
+  try {
+    if (useSupabase && supabase) {
+      const { data, error } = await supabase.from('official_groups')
+        .select('chat_id,type,tenant_id').eq('chat_id',chatId).maybeSingle();
+      if (error) return 'unavailable';
+      row=data;
+    } else if (pool) {
+      const result=await pool.query('SELECT chat_id,type,tenant_id FROM official_groups WHERE chat_id=$1',[chatId]);
+      row=result.rows[0];
+    } else return 'unavailable';
+  } catch { return 'unavailable'; }
+  if (!row) return 'absent';
+  if (row.tenant_id !== null) return 'foreign';
+  return ['group','supergroup'].includes(row.type) ? 'main' : 'legacy';
+}
+
+// Only the explicit current-group owner-confirmation path uses this. Never overwrite
+// any existing row, including foreign tenants or legacy records.
+async function insertStaffAppGroupIfAbsent(chatId,title,type) {
+  if(!Number.isSafeInteger(chatId)||chatId>=0||!['group','supergroup'].includes(type)||typeof title!=='string')return 'unavailable';
+  const cleanTitle=title.slice(0,500);
+  try {
+    if(useSupabase&&supabase){
+      const {error}=await supabase.from('official_groups').insert({chat_id:chatId,title:cleanTitle,type,tenant_id:null});
+      if(error)return error.code==='23505'?'conflict':'unavailable';
+      return 'registered';
+    }
+    if(pool){
+      const result=await pool.query('INSERT INTO official_groups (chat_id,title,type,tenant_id) VALUES ($1,$2,$3,NULL) ON CONFLICT (chat_id) DO NOTHING RETURNING chat_id',[chatId,cleanTitle,type]);
+      return result.rows.length===1?'registered':'conflict';
+    }
+  } catch {}
+  return 'unavailable';
+}
+
+// Single primary Mini App group binding. No update, tenant fallback or cache.
+// The primary-key insert is the sole writer; conflicting bindings remain unchanged.
+const STAFF_APP_PRIMARY_KEY='staff_app_primary_group_id';
+async function getStaffAppPrimaryGroupId(){
+  let row;
+  try{
+    if(useSupabase&&supabase){
+      const {data,error}=await supabase.from('bot_settings').select('value').eq('key',STAFF_APP_PRIMARY_KEY).maybeSingle();
+      if(error)return {status:'unavailable'};
+      row=data;
+    }else if(pool){
+      const result=await pool.query('SELECT value FROM bot_settings WHERE key=$1',[STAFF_APP_PRIMARY_KEY]);
+      row=result.rows[0];
+    }else return {status:'unavailable'};
+  }catch{return {status:'unavailable'};}
+  if(!row)return {status:'unset'};
+  const value=String(row.value||'').trim(),id=Number(value);
+  if(!/^-[1-9]\d{0,15}$/.test(value)||!Number.isSafeInteger(id))return {status:'invalid'};
+  return {status:'set',id};
+}
+async function bindStaffAppPrimaryGroupIfUnset(chatId){
+  if(!Number.isSafeInteger(chatId)||chatId>=0)return 'unavailable';
+  try{
+    if(useSupabase&&supabase){
+      const {error}=await supabase.from('bot_settings').insert({key:STAFF_APP_PRIMARY_KEY,value:String(chatId)});
+      if(error)return error.code==='23505'?'conflict':'unavailable';
+      return 'bound';
+    }
+    if(pool){
+      const result=await pool.query('INSERT INTO bot_settings (key,value) VALUES ($1,$2) ON CONFLICT (key) DO NOTHING RETURNING key',[STAFF_APP_PRIMARY_KEY,String(chatId)]);
+      return result.rows.length===1?'bound':'conflict';
+    }
+  }catch{}
+  return 'unavailable';
+}
+
 const SETTINGS_FILE = path.resolve(__dirname, '../../data/settings.json');
 
 function loadLocalSettings() {
@@ -3195,6 +3270,10 @@ module.exports = {
   removeGroup,
   getAllGroups,
   getStaffAppGroups,
+  getStaffAppGroupRegistrationStatus,
+  insertStaffAppGroupIfAbsent,
+  getStaffAppPrimaryGroupId,
+  bindStaffAppPrimaryGroupIfUnset,
   setSetting,
   getSetting,
   // Burn / Lista Negra

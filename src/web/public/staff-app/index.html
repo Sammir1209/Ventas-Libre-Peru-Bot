@@ -15,9 +15,7 @@
   <a class="skip-link" href="#main">Saltar al contenido</a>
   <aside class="sidebar" aria-label="Secciones de escritorio">
     <div class="brand">
-      <div class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 48 48" fill="none"><path d="M8 11h7l5.5 19H35l5-14H17" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="23" cy="36" r="2.7" fill="currentColor"/><circle cx="34" cy="36" r="2.7" fill="currentColor"/><path d="m35 7 1.5 4.5L41 13l-4.5 1.5L35 19l-1.5-4.5L29 13l4.5-1.5z" fill="currentColor"/></svg>
-      </div>
+      <img class="brand-mark" src="/staff-app/brand.svg" alt="Logo de Ventas Libre Perú, Año Nuevo 2027" width="49" height="49">
       <div><strong>VLP<span>.</span></strong><small>Staff workspace</small></div>
     </div>
     <p class="nav-caption">GESTIÓN DEL GRUPO</p>
@@ -33,9 +31,7 @@
   <div class="app">
     <header class="header">
       <div class="brand mobile-brand">
-        <div class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 48 48" fill="none"><path d="M8 11h7l5.5 19H35l5-14H17" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="23" cy="36" r="2.7" fill="currentColor"/><circle cx="34" cy="36" r="2.7" fill="currentColor"/><path d="m35 7 1.5 4.5L41 13l-4.5 1.5L35 19l-1.5-4.5L29 13l4.5-1.5z" fill="currentColor"/></svg>
-        </div>
+        <img class="brand-mark" src="/staff-app/brand.svg" alt="Logo de Ventas Libre Perú, Año Nuevo 2027" width="49" height="49">
         <div><strong>VLP<span>.</span></strong><small>Staff workspace</small></div>
       </div>
       <div class="breadcrumb">Workspace <span>/</span> <strong>Comunidad</strong></div>
@@ -43,18 +39,18 @@
     </header>
     <main id="main" tabindex="-1">
       <section class="intro">
-        <div><p class="eyebrow">PANEL DE ADMINISTRACIÓN</p><h1>Tu comunidad, <em>en orden.</em></h1><p>Gestiona sus mensajes, reglas y anuncios desde Telegram.</p></div>
+        <div><p class="eyebrow">PANEL DE ADMINISTRACIÓN</p><h1 id="signed-greeting">Tu comunidad, en orden.</h1><p>Gestiona sus mensajes, reglas y anuncios desde Telegram.</p></div>
         <span class="real-pill">MODO REAL</span>
       </section>
       <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
       <section id="access" class="card access-card" aria-labelledby="access-title">
-        <div class="access-icon" aria-hidden="true">◇</div>
+        <img class="access-icon brand-access" src="/staff-app/brand.svg" alt="Logo de Ventas Libre Perú, Año Nuevo 2027" width="52" height="52">
         <div><p class="eyebrow" id="access-kicker">ACCESO SEGURO</p><h2 id="access-title">Validando acceso…</h2><p id="access-detail" class="muted">Comprobando la sesión de Telegram y tus grupos autorizados.</p></div>
         <button id="retry" type="button" class="primary-button" hidden>Volver a intentar</button>
       </section>
       <div id="workspace" hidden>
         <section class="card group-card" aria-labelledby="group-title">
-          <div><p class="eyebrow">COMUNIDAD AUTORIZADA</p><h2 id="group-title">Seleccionar grupo</h2><p class="muted">Solo aparecen grupos en los que el servidor confirma tus permisos.</p></div>
+          <div><p class="eyebrow">COMUNIDAD AUTORIZADA</p><h2 id="group-title">Seleccionar grupo</h2><p class="muted">Solo aparecen grupos en los que el servidor confirma tus permisos. Si falta uno, revisa tus permisos y el registro del grupo con su propietario.</p></div>
           <label class="select-label" for="group-select"><span>Grupo</span><select id="group-select"><option value="">Elige un grupo</option></select></label>
         </section>
         <div id="group-panel" hidden>
