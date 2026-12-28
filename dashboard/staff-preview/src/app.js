@@ -22,6 +22,8 @@
     more:'<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
     server:'<rect x="3" y="3" width="18" height="8" rx="2"/><rect x="3" y="13" width="18" height="8" rx="2"/><path d="M7 7h.01M7 17h.01M11 7h6M11 17h6"/>',
     copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+    report:'<path d="M6 22V3l13 3-4 4 4 4-13-3"/><path d="M3 22h6"/>',
+    mediation:'<path d="M12 3 3 8l9 5 9-5-9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/>',
     info:'<circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7h.01"/>',
     sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   };
@@ -31,24 +33,26 @@
   const NAMES = {
     home:['Inicio','home'], community:['Comunidad','users'], protection:['Protección','shield'],
     settings:['Ajustes','settings'], status:['Estado','activity'], audit:['Auditoría','file'],
-    commands:['Comandos','terminal'], more:['Más','more']
+    commands:['Comandos','terminal'], reports:['Reportes','report'], mediation:['Mediaciones','mediation'], more:['Más','more']
   };
-  const desktopItems = ['home','community','protection','settings','status','audit','commands'];
+  const desktopItems = ['home','community','reports','mediation','protection','settings','status','audit','commands'];
   const mobileItems = ['home','community','protection','settings','more'];
   const roleNames = {admin:'Admin demo',moderator:'Moderador demo',viewer:'Lectura demo'};
   const allowedRoutes = {
     admin:new Set(Object.keys(NAMES)),
-    moderator:new Set(['home','community','protection','settings','status','commands','more']),
+    moderator:new Set(['home','community','reports','mediation','protection','settings','status','commands','more']),
     viewer:new Set(['home','commands','more'])
   };
   const screen = document.querySelector('#screen');
   const dialog = document.querySelector('#role-dialog');
+  const profileDialog = document.querySelector('#profile-dialog');
+  let profileTrigger = null;
   const roleButton = document.querySelector('#role-button');
   const toast = document.querySelector('#toast');
-  let route = 'home', role = 'admin', filter = 'all', auditFilter = 'all', toastTimer;
+  let route = 'home', role = 'admin', filter = 'all', auditFilter = 'all', reportFilter = 'all', toastTimer;
   const roles = [
     ['admin','Administrador','Configura los parámetros de demostración.'],
-    ['moderator','Moderador','Consulta comunidad, parámetros y estado; no ve la auditoría.'],
+    ['moderator','Moderador','Consulta comunidad, reportes ficticios, mediaciones agregadas, parámetros y estado; no ve la auditoría.'],
     ['viewer','Solo lectura','Consulta el inicio y la guía de comandos.']
   ];
   const initial = Object.freeze({
@@ -61,11 +65,18 @@
   let saved = {...initial};
   let draft = {...initial};
   const verification = [
-    {name:'Participante de prueba 01',state:'pending',detail:'Pendiente de completar los requisitos'},
-    {name:'Participante de prueba 02',state:'complete',detail:'Requisitos completados · Ejemplo'},
-    {name:'Participante de prueba 03',state:'pending',detail:'Pendiente de confirmación'},
-    {name:'Participante de prueba 04',state:'complete',detail:'Requisitos completados · Ejemplo'}
+    {key:'p1',initials:'P1',name:'Participante de prueba 01',state:'pending',detail:'Pendiente de completar los requisitos',role:'Miembro demo'},
+    {key:'p2',initials:'P2',name:'Participante de prueba 02',state:'complete',detail:'Requisitos completados · Ejemplo',role:'Miembro demo'},
+    {key:'p3',initials:'P3',name:'Participante de prueba 03',state:'pending',detail:'Pendiente de confirmación',role:'Miembro demo'},
+    {key:'p4',initials:'P4',name:'Participante de prueba 04',state:'complete',detail:'Requisitos completados · Ejemplo',role:'Miembro demo'}
   ];
+  const reportCases = Object.freeze([
+    {title:'Caso de ejemplo A',category:'Convivencia',state:'pending'},
+    {title:'Caso de ejemplo B',category:'Mensajes repetidos',state:'review'},
+    {title:'Caso de ejemplo C',category:'Consulta de moderación',state:'resolved'},
+    {title:'Caso de ejemplo D',category:'Convivencia',state:'review'},
+  ]);
+  const reportStates = Object.freeze({pending:'Pendiente',review:'En revisión',resolved:'Resuelto'});
   const audit = [
     {kind:'community',icon:'tick',title:'Verificación de ejemplo completada',desc:'Evento simulado de comunidad',time:'10:42'},
     {kind:'protection',icon:'shield',title:'Evento de protección registrado',desc:'Métrica agregada · Ejemplo',time:'10:15'},
@@ -102,6 +113,8 @@
       '<section class="card">'+html.title('Acceso rápido','Simulación')+'<div class="quick-actions">'+
       html.action('community','Verificaciones','50 pendientes · Ejemplo','users')+
       html.action('status','Estado y monitoreo','Servicio, cola y métricas','activity')+
+      html.action('reports','Reportes privados','Casos ficticios por estado','report')+
+      html.action('mediation','Mediaciones','Indicadores agregados · Demo','mediation')+
       html.action('commands','Catálogo de comandos','Ayuda, reglas e identidad','terminal')+
       '</div></section></div>'+
       '<section class="card recent-card"><div class="section-label"><h2>Actividad reciente</h2><button data-route="audit" class="link-button">Ver auditoría</button></div><div class="list">'+audit.slice(0,2).map(html.auditRow).join('')+'</div></section>';
@@ -109,7 +122,7 @@
     community(){
       return html.heading('GESTIÓN DE COMUNIDAD','Comunidad','Verificaciones y roles de ejemplo. No hay miembros reales.')+
       '<section class="metrics">'+html.metric('Verificados','1.198','Muestra sintética','tick',true)+html.metric('Pendientes','50','Muestra sintética','clock')+html.metric('Roles','3','Perfiles en demo','users')+'</section>'+
-      '<div class="layout-grid"><section class="card">'+html.title('Verificación de entrada','Muestra de 4 registros')+
+      '<div class="layout-grid"><section class="card">'+html.title('Verificación de entrada','Muestra de 4 registros')+'<p class="section-help">Toca un perfil ficticio para ver su ficha de comunidad.</p>'+
       '<div class="filters" aria-label="Filtrar estados">'+[['all','Todos'],['pending','Pendientes'],['complete','Completadas']].map(([id,name])=>'<button class="filter" data-filter="'+id+'" aria-pressed="'+(filter===id)+'">'+name+'</button>').join('')+'</div><div class="community-list" id="community-list">'+communityRows()+'</div></section>'+
       '<section class="card">'+html.title('Accesos del staff','Vista simulada')+'<div class="roles-grid">'+roles.map(([id,name,sub])=>'<div class="role-card'+(role===id?' active':'')+'"><strong>'+name+(role===id?' · Actual':'')+'</strong><small>'+sub+'</small></div>').join('')+'</div><button id="manage-role" class="secondary-button full">Cambiar vista por rol</button></section></div>';
     },
@@ -144,6 +157,25 @@
       '<section class="card">'+html.title('Eventos recientes','Hoy · Ejemplo')+
       '<div class="filters" aria-label="Filtrar eventos">'+[['all','Todos'],['community','Comunidad'],['protection','Protección'],['settings','Ajustes'],['system','Sistema']].map(([id,name])=>'<button class="filter" data-audit-filter="'+id+'" aria-pressed="'+(auditFilter===id)+'">'+name+'</button>').join('')+'</div><div class="list" id="audit-list">'+auditRows()+'</div></section>';
     },
+    reports(){
+      return html.heading('MODERACIÓN · VISTA PRIVADA DEMO','Reportes','Casos ficticios y limitados a categorías generales. Sin datos de personas.')+
+      '<div class="privacy-banner">'+icon('lock')+'<div><strong>Consulta privada de staff simulada</strong><p>La autorización real no está implementada. No se envían reportes ni se aplican sanciones.</p></div></div>'+
+      '<section class="metrics">'+html.metric('Pendientes','1','Casos de ejemplo','clock')+html.metric('En revisión','2','Consulta demo','report')+html.metric('Resueltos','1','Muestra ficticia','tick',true)+'</section>'+
+      '<section class="card">'+html.title('Casos de moderación','4 casos ficticios')+
+      '<div class="filters" aria-label="Filtrar reportes">'+[['all','Todos'],['pending','Pendientes'],['review','En revisión'],['resolved','Resueltos']].map(([id,name])=>'<button class="filter" data-report-filter="'+id+'" aria-pressed="'+(reportFilter===id)+'">'+name+'</button>').join('')+'</div>'+
+      '<div class="list" id="report-list" aria-live="polite">'+reportRows()+'</div>'+
+      '<div class="dialog-note command-note">'+icon('info')+'<span>Sin nombres, contenido de mensajes, pruebas personales, publicaciones ni acciones sobre miembros. Solo consulta local.</span></div></section>';
+    },
+    mediation(){
+      return html.heading('ORIENTACIÓN · RESUMEN DEMO','Mediaciones','Un resumen agregado de mediaciones lícitas de ejemplo, sin casos individuales.')+
+      '<section class="hero status-hero"><span class="hero-graphic">'+icon('mediation')+'</span><div><div class="hero-label"><i></i> VISTA DE SOLO LECTURA</div><h2>Orientación y acuerdos</h2><p>Distribución ficticia por estado, con revisión humana previa a cualquier uso real.</p></div><div class="hero-stat"><strong>12</strong><small>Mediaciones demo</small></div></section>'+
+      '<section class="metrics">'+html.metric('Orientación','3','Ejemplo','chat')+html.metric('Revisión','2','Revisión humana','clock')+html.metric('Cerradas','7','Ejemplo','tick',true)+'</section>'+
+      '<div class="layout-grid"><section class="card">'+html.title('Distribución por estado','Agregados ficticios')+
+      '<div class="mini-meter"><div><strong>3</strong><small>En orientación</small></div><div class="meter"><span class="meter-25"></span></div></div>'+
+      '<div class="mini-meter"><div><strong>2</strong><small>En revisión humana</small></div><div class="meter"><span class="meter-17"></span></div></div>'+
+      '<div class="mini-meter"><div><strong>7</strong><small>Cerradas</small></div><div class="meter"><span class="meter-58"></span></div></div></section>'+
+      '<section class="card">'+html.title('Límites de esta vista','Solo lectura')+'<div class="dialog-note">'+icon('lock')+'<span>Sin personas, importes, monedas, cuentas, transacciones ni manejo de fondos. No crea ni gestiona mediaciones reales.</span></div><p class="section-help">Cualquier aplicación lícita futura requiere revisión humana y permisos apropiados. No hay conexión operativa.</p></section></div>';
+    },
     commands(){
       return html.heading('GUÍA Y OPERACIÓN','Comandos','Catálogo organizado de acciones seguras. Aquí solo se muestran instrucciones.')+
       '<div class="command-grid">'+commandCatalog.map(([section,commands])=>'<section class="card">'+html.title(section)+'<div class="command-rows">'+commands.map(([cmd,desc])=>'<article class="command-item"><div><code>'+cmd+'</code><p>'+desc+'</p></div><span class="guide-chip">Guía</span></article>').join('')+'</div></section>').join('')+'</div>'+
@@ -151,7 +183,7 @@
     },
     more(){
       return html.heading('HERRAMIENTAS DEL STAFF','Más','Consulta las secciones de operación y documentación.')+
-      '<div class="card quick-actions">'+html.action('status','Estado y monitoreo','Disponibilidad, tareas y métricas ficticias','activity')+html.action('audit','Auditoría','Historial sintético','file')+html.action('commands','Comandos','Catálogo de ayuda, reglas e identidad','terminal')+'</div>';
+      '<div class="card quick-actions">'+html.action('status','Estado y monitoreo','Disponibilidad, tareas y métricas ficticias','activity')+html.action('reports','Reportes privados','Casos de moderación ficticios','report')+html.action('mediation','Mediaciones','Resumen agregado de ejemplo','mediation')+html.action('audit','Auditoría','Historial sintético','file')+html.action('commands','Comandos','Catálogo de ayuda, reglas e identidad','terminal')+'</div>';
     }
   };
   function numberField(name,title,min,max){
@@ -159,7 +191,24 @@
   }
   function communityRows(){
     const list=verification.filter(v=>filter==='all'||v.state===filter);
-    return list.length?list.map(v=>'<article class="audit-row"><span class="audit-icon'+(v.state==='pending'?' orange':'')+'">'+icon(v.state==='pending'?'clock':'tick')+'</span><div class="audit-body"><strong>'+v.name+'</strong><small>'+v.detail+'</small></div><span class="state-label'+(v.state==='complete'?' complete':'')+'">'+(v.state==='complete'?'Verificado':'Pendiente')+'</span></article>').join(''):'<p class="empty">No hay resultados de ejemplo.</p>';
+    return list.length?list.map(v=>'<article class="audit-row profile-row"><button class="profile-open" data-profile="'+v.key+'" aria-haspopup="dialog" aria-label="Abrir ficha de '+v.name+'"><span class="person-avatar">'+v.initials+'</span><span class="audit-body"><strong>'+v.name+'</strong><small>'+v.detail+'</small></span><span class="state-label'+(v.state==='complete'?' complete':'')+'">'+(v.state==='complete'?'Verificado':'Pendiente')+'</span><span class="row-chevron">'+icon('chevron')+'</span></button></article>').join(''):'<p class="empty">No hay resultados de ejemplo.</p>';
+  }
+  function reportRows(){
+    const list=reportCases.filter(c=>reportFilter==='all'||c.state===reportFilter);
+    return list.length?list.map(c=>'<article class="audit-row report-row"><span class="audit-icon'+(c.state==='pending'?' orange':c.state==='review'?' review':'')+'">'+icon(c.state==='resolved'?'tick':c.state==='review'?'report':'clock')+'</span><div class="audit-body"><strong>'+c.title+'</strong><small>'+c.category+' · Ficticio</small></div><span class="state-label'+(c.state==='resolved'?' complete':c.state==='review'?' review':'')+'">'+reportStates[c.state]+'</span></article>').join(''):'<p class="empty">No hay casos de ejemplo.</p>';
+  }
+  function openProfile(key,trigger){
+    if(route!=='community'||!allowedRoutes[role].has('community'))return;
+    const person=verification.find(v=>v.key===key);if(!person)return;
+    profileTrigger=trigger;
+    profileDialog.querySelector('#profile-initials').textContent=person.initials;
+    profileDialog.querySelector('#profile-name').textContent=person.name;
+    const state=profileDialog.querySelector('#profile-verification');
+    state.textContent=person.state==='complete'?'Verificado · Ejemplo':'Pendiente · Ejemplo';
+    state.className='state-label'+(person.state==='complete'?' complete':'');
+    profileDialog.querySelector('#profile-role').textContent=person.role;
+    profileDialog.querySelector('#profile-detail').textContent=person.detail;
+    profileDialog.showModal();
   }
   function auditRows(){
     const list=audit.filter(e=>auditFilter==='all'||e.kind===auditFilter);
@@ -253,6 +302,14 @@
       document.querySelectorAll('[data-filter]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.filter===filter)));
       document.getElementById('community-list').innerHTML=communityRows();return
     }
+    if(Object.hasOwn(b.dataset,'profile')){openProfile(b.dataset.profile,b);return}
+    if(Object.hasOwn(b.dataset,'closeProfile')){profileDialog.close();return}
+    if(Object.hasOwn(b.dataset,'reportFilter')){
+      if(route!=='reports'||!allowedRoutes[role].has('reports'))return;
+      reportFilter=b.dataset.reportFilter;
+      document.querySelectorAll('[data-report-filter]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.reportFilter===reportFilter)));
+      document.getElementById('report-list').innerHTML=reportRows();return
+    }
     if(Object.hasOwn(b.dataset,'auditFilter')){
       auditFilter=b.dataset.auditFilter;
       document.querySelectorAll('[data-audit-filter]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.auditFilter===auditFilter)));
@@ -269,5 +326,6 @@
     if(Object.hasOwn(b.dataset,'reset'))reset();
   });
   dialog.addEventListener('close',()=>{roleButton.focus()});
+  profileDialog.addEventListener('close',()=>{if(profileTrigger?.isConnected)profileTrigger.focus();profileTrigger=null});
   go('home');
 })();

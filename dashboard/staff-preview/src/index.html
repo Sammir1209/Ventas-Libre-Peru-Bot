@@ -37,10 +37,21 @@
     <div class="dialog-note"><span data-icon="lock"></span><div><strong>Acceso real, pendiente</strong><br>En una integración futura, el servidor deberá validar la identidad individual de Telegram y los permisos de cada comunidad. Aquí no se reciben credenciales.</div></div>
     <fieldset id="role-options"><legend>Rol para la vista</legend>
       <label class="role-option"><input type="radio" name="role" value="admin"><span><strong>Administrador</strong><small>Puede editar ajustes de ejemplo.</small></span></label>
-      <label class="role-option"><input type="radio" name="role" value="moderator"><span><strong>Moderador</strong><small>Consulta comunidad, parámetros y estado.</small></span></label>
+      <label class="role-option"><input type="radio" name="role" value="moderator"><span><strong>Moderador</strong><small>Consulta comunidad, reportes y mediaciones de ejemplo.</small></span></label>
       <label class="role-option"><input type="radio" name="role" value="viewer"><span><strong>Solo lectura</strong><small>Consulta inicio y guía de comandos.</small></span></label>
     </fieldset>
     <button class="primary-button full" id="apply-role">Aplicar vista</button>
+  </dialog>
+  <dialog id="profile-dialog" class="profile-dialog" aria-labelledby="profile-name">
+    <div class="profile-cover"><button class="icon-button profile-close" data-close-profile aria-label="Cerrar ficha" data-icon="x"></button><span class="profile-demo-label">FICHA FICTICIA · DEMO</span>
+      <div id="profile-initials" class="profile-large-avatar" aria-hidden="true">P1</div>
+    </div>
+    <div class="profile-content"><h2 id="profile-name">Participante de prueba</h2><p class="subtle">Ficha de comunidad inspirada en Telegram</p>
+      <div class="profile-info"><div><span data-icon="tick"></span><div><small>Verificación en la comunidad</small><strong id="profile-verification" class="state-label">Pendiente · Ejemplo</strong><p id="profile-detail"></p></div></div>
+      <div><span data-icon="users"></span><div><small>Rol en la comunidad</small><strong id="profile-role">Miembro demo</strong></div></div></div>
+      <div class="dialog-note"><span data-icon="lock"></span><span>Perfil inventado. No hay identificadores, teléfono, historial entre grupos ni acciones sobre usuarios.</span></div>
+      <button class="secondary-button full" data-close-profile>Volver a Comunidad</button>
+    </div>
   </dialog>
 </body>
 </html>

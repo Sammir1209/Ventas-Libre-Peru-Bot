@@ -9,7 +9,9 @@ memoria de la página y se pierden al recargar.
 ## Vista
 
 - Inicio: resumen de ejemplo y actividad agregada.
-- Comunidad: estados ficticios de verificación y vista por rol.
+- Comunidad: estados ficticios de verificación, fichas mínimas con iniciales/nombre, rol y estado, y vista por rol.
+- Reportes privados: casos ficticios de categorías generales con filtro por estado; no nombres, envío, publicación ni sanciones.
+- Mediaciones: solo métricas agregadas ficticias de orientación/revisión/cierre, sin fondos, transacciones, casos individuales ni acciones. Cualquier uso real lícito requeriría revisión humana.
 - Protección: presentación de controles y umbrales mock; no moderación.
 - Ajustes: bienvenida tras verificación, reglas, despedida y horario silencioso.
 - Estado y monitoreo: disponibilidad/despliegue/cola, tasa de fallo ficticias y
@@ -17,8 +19,8 @@ memoria de la página y se pierden al recargar.
 - Auditoría: historial sintético, sin identificación personal.
 - Comandos: guía segura de ayuda, reglas, verificación, configuración e
   identidad; no ejecuta órdenes.
-- Móvil: cinco destinos más «Más» (Estado, Auditoría y Comandos). Escritorio:
-  sidebar con las siete vistas.
+- Móvil: cinco destinos más «Más» (Estado, Reportes, Mediaciones, Auditoría y Comandos). Escritorio:
+  sidebar con las nueve vistas.
 
 ## Ejecutar / compilar
 

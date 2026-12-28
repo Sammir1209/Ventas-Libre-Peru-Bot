@@ -210,3 +210,47 @@ legend{font-size:12px;color:var(--muted);margin-bottom:6px}
 html.preview-export .header{position:relative}
 html.preview-export .mobile-nav{position:static;margin:0 9px 9px}
 html.preview-export main{padding-bottom:20px}
+/* Private synthetic reports, minimal Telegram-style profile and aggregates. */
+.sidebar{overflow-y:auto}
+.section-help{font-size:12px;color:var(--muted);line-height:1.5;margin:8px 0 13px}
+.profile-row{padding:0;border-bottom:1px solid #303235;min-height:64px}
+.profile-row:last-child{padding:0}
+.profile-open{display:flex;gap:10px;align-items:center;text-align:left;background:none;border:0;width:100%;padding:12px 1px;min-height:70px;border-radius:9px;color:var(--text)}
+.profile-open:hover{background:#252729}
+.person-avatar{width:36px;height:36px;flex:0 0 36px;border:1px solid #765034;border-radius:50%;display:grid;place-items:center;background:#3e2b1e;color:#ffcb9e;font-size:11px;font-weight:750}
+.profile-open .audit-body{overflow-wrap:anywhere}
+.profile-open .row-chevron svg{width:15px;height:15px}
+.profile-dialog{padding:0;overflow:auto}
+.profile-cover{min-height:116px;position:relative;background:linear-gradient(135deg,#3d291d,#75401f);border-bottom:1px solid #905732;border-radius:20px 20px 0 0;display:flex;align-items:flex-start;padding:19px 20px}
+.profile-demo-label{font-size:11px;font-weight:750;letter-spacing:1px;color:#ffddbd}
+.profile-close{position:absolute;right:14px;top:14px;background:#35271c}
+.profile-large-avatar{position:absolute;bottom:-34px;left:21px;width:76px;height:76px;display:grid;place-items:center;padding:0;border-radius:50%;background:linear-gradient(130deg,#ffca96,#f18a45);border:5px solid #1c1e20;color:#362012;font-size:23px;font-weight:800;box-shadow:0 7px 15px #0004}
+.profile-content{padding:44px 20px 20px}
+.profile-content h2{font-size:22px;line-height:1.25;letter-spacing:-.45px}
+.profile-content .subtle{margin:4px 0 17px}
+.profile-info{border:1px solid #3c3f41;background:#232527;border-radius:13px;margin:0 0 14px;padding:1px 12px}
+.profile-info>div{display:flex;gap:11px;align-items:flex-start;padding:13px 0;border-bottom:1px solid #3d3f42}
+.profile-info>div:last-child{border-bottom:0}
+.profile-info>div>[data-icon]{color:var(--orange);padding-top:2px}
+.profile-info small{display:block;color:var(--muted);font-size:11px;margin-bottom:5px}
+.profile-info strong{display:inline-block;font-size:13px}
+.profile-info .state-label{font-size:11px}
+.profile-info p{color:var(--muted);font-size:12px;margin-top:5px}
+.privacy-banner{display:flex;align-items:flex-start;gap:12px;border:1px solid #5d4532;background:#29231d;padding:14px;border-radius:14px}
+.privacy-banner>svg{width:21px;height:21px;color:#ffbd87;flex:none}
+.privacy-banner strong{font-size:13px;color:#ffd8b5}
+.privacy-banner p{font-size:12px;color:#e3bb96;margin-top:3px}
+.state-label.review{color:#c9dbff;background:#273748;border-color:#4c617a}
+.audit-icon.review{color:#bfd5fb;background:#2a394c}
+.meter-25{width:25%}.meter-17{width:17%}.meter-58{width:58%}
+@media(max-width:680px){
+  .profile-open{gap:7px;min-height:66px}
+  .profile-open .person-avatar{width:29px;height:29px;flex-basis:29px;font-size:10px}
+  .profile-open .state-label{font-size:10px;padding:5px 6px}
+  .profile-open .audit-body strong{font-size:12px}
+  .profile-open .audit-body small{font-size:10px}
+  .profile-open .row-chevron{display:none}
+  .report-row{gap:8px}
+  .report-row .state-label{font-size:10px;padding:5px 6px}
+  .profile-dialog .profile-content{padding:44px 15px 15px}
+}
