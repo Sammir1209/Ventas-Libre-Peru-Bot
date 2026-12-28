@@ -43,7 +43,14 @@ function cleanUsername(value) {
 function firstLetter(text) {
   // Avoid invisible marks or decorative emoji in initials; initials must
   // remain legible in the ring even for emoji-only display names.
-  const letter = graphemes(text).find(part => /^[\p{L}\p{N}]/u.test(part));
+  const parts=graphemes(text);
+  // A decorated name may begin with an ancient-script ornament classified
+  // as a letter. Prefer the actual readable initials (including normalized
+  // mathematical letters) rather than that ornament in the avatar ring.
+  const preferred=parts.map(part=>part.normalize('NFKC'))
+    .find(part=>/^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}]/u.test(part));
+  const ornamental=/^[꧁꧂༺༻𓆩𓆪𖤐𖣔𒆜꒰꒱亗乂]$/u;
+  const letter=preferred||parts.find(part=>/^[\p{L}\p{N}]/u.test(part)&&!ornamental.test(part));
   return letter ? graphemes(letter.toLocaleUpperCase('es'))[0] : '';
 }
 
@@ -210,7 +217,7 @@ async function renderSelfProfile(user, options = {}) {
   if (avatar) drawCircleImage(ctx,avatar,99,174,55);
   else drawIdentity(ctx,prepareIdentity(data.initials,{bold:true,fallback:'U'}),99,191,48,'#271B12','center');
 
-  fitIdentity(ctx,data.name,170,219,398,{size:38,minSize:25,bold:true,color:COLORS.text,fallback:'Nombre en el texto'});
+  const fittedName=fitIdentity(ctx,data.name,170,219,398,{size:38,minSize:25,bold:true,color:COLORS.text,fallback:'Nombre en el texto'});
   fitIdentity(ctx,data.username||'Sin nombre de usuario',170,253,398,{size:24,minSize:18,bold:false,color:COLORS.blue,fallback:'Usuario en el texto'});
   if (!group && data.telegramId) {
     panel(ctx,170,270,398,41,12,'#202831','#795334');
@@ -222,6 +229,9 @@ async function renderSelfProfile(user, options = {}) {
   write(ctx,'ESTADO DE COMUNIDAD',30,338,{size:15,color:COLORS.accent,bold:true});
   infoBox(ctx,30,351,'Rol en grupo',data.groupRole,group?'Solo en este grupo.':'No se consultó un grupo.','role');
   infoBox(ctx,30,449,'Verificación',data.groupVerification,'Sin consulta adicional.','verification');
+  if(!fittedName.complete||fittedName.normalized||fittedName.truncated){
+    write(ctx,'Nombre completo y exacto en el texto del mensaje.',30,555,{size:12,color:COLORS.muted});
+  }
 
   // JPEG is suitable for the opaque dark design and real avatar. Keep a
   // strict output ceiling rather than sending unexpectedly heavy images.

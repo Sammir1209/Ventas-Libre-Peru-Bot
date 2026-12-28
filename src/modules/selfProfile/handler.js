@@ -72,13 +72,13 @@ async function renderAndSend(ctx,user,options,{render,makeInput,actions}){
     const sent=await ctx.replyWithPhoto(makeInput(image),{
       caption:text,protect_content:true,...(ticket?{reply_markup:ticket.markup}:{})
     });
-    actions?.bind(ticket,sent);
+    actions?.bind(ticket,sent,{kind:'caption',text});
   }catch{
     // A failed image delivery/render falls back to the same native text and
     // freshly bound actions, never a raw error or a lost identity.
     ticket=actions?.prepare(ctx,user,options);
     const sent=await ctx.reply(text,{protect_content:true,...(ticket?{reply_markup:ticket.markup}:{})});
-    actions?.bind(ticket,sent);
+    actions?.bind(ticket,sent,{kind:'text',text});
   }
 }
 
