@@ -29,6 +29,11 @@ function fixture(options={}){
 }
 test('Single-group plain preview never publishes before confirmation; literal HTML escaped',async()=>{
  const f=fixture();await f.service.compose(f.ctx);
+ assert.deepEqual(f.preview()[3].reply_markup.inline_keyboard.flat().map(({text,callback_data,style})=>({text,action:callback_data.split(':')[1],style})),[
+  {text:'𝗣𝗨𝗕𝗟𝗜𝗖𝗔𝗥 𝗔𝗤𝗨𝗜́',action:'send',style:'primary'},
+  {text:'𝗘𝗗𝗜𝗧𝗔𝗥 𝗧𝗘𝗫𝗧𝗢',action:'edit',style:undefined},
+  {text:'𝗖𝗔𝗡𝗖𝗘𝗟𝗔𝗥',action:'cancel',style:'danger'},
+ ]);
  assert.equal(f.final().length,0);assert.match(f.preview()[2],/BORRADOR/);assert.match(f.preview()[2],/&lt;literal&gt;/);
  await f.press('send');assert.equal(f.final().length,1);assert.equal(f.final()[0][1],-11);assert.match(f.final()[0][2],/&lt;literal&gt;/);
  assert.deepEqual(f.effects.find(e=>e[0]==='delete'),['delete',-11,100]);

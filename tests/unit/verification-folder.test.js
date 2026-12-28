@@ -20,6 +20,7 @@ test('invalid/unconfigured folder retains configured group links and original ve
  for(const link of [null,'https://bad.invalid/addlist/fake','https://t.me/other','https://t.me/addlist/x?redirect=1']){
   const rows=UI.renderWelcomeKeyboard(42,channels,link).inline_keyboard;
   assert.deepEqual(rows.flat().filter(b=>b.url).map(b=>b.url),channels.map(c=>c.url));
+  assert.deepEqual(rows.flat().filter(b=>b.url).map(b=>b.text),channels.map(c=>c.title));
   assert.equal(rows.at(-2)[0].callback_data,'verify_info:42');
   assert.equal(rows.at(-1)[0].callback_data,'verify:42');
   assert.match(UI.renderWelcomeMessage({first_name:'A'},'Comunidad',channels,link),/Canal de prueba/);

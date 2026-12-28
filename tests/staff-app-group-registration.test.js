@@ -32,7 +32,7 @@ test('/panelapp never registers arbitrary group and guides owner to explicit /re
  assert.match(f.effects[0][1],/registrargrupo/);assert.equal(f.registerButton(),undefined);assert.deepEqual(f.inserts,[]);assert.deepEqual(f.binds,[]);
 });
 test('New primary binds once only after owner confirmation exact prompt and registry insertion',async()=>{
- const f=fixture();await f.commands.registrargrupo(f.ctx);assert.ok(f.registerButton());assert.equal(f.inserts.length,0);assert.equal(f.binds.length,0);
+ const f=fixture();await f.commands.registrargrupo(f.ctx);assert.ok(f.registerButton());assert.equal(f.registerButton().text,'𝗩𝗜𝗡𝗖𝗨𝗟𝗔𝗥 𝗚𝗥𝗨𝗣𝗢');assert.equal(f.inserts.length,0);assert.equal(f.binds.length,0);
  await f.confirm({from:{id:8}});await f.confirm({callbackQuery:{message:{chat:f.ctx.chat,message_id:78}}});assert.equal(f.inserts.length,0);
  await f.confirm();await f.confirm();assert.deepEqual(f.binds,[-11]);assert.deepEqual(f.inserts,[[-11,'Grupo de prueba','supergroup']]);
 });

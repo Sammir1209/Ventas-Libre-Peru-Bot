@@ -1,6 +1,8 @@
 'use strict';
 const {InlineKeyboard}=require('grammy');
 const {randomBytes}=require('node:crypto');
+const {buttonLabel,DECORATION}=require('../../utils/communityStyle');
+const label=value=>buttonLabel(value,{decoration:DECORATION.sansBold});
 const {hasStaffAuthority,appLocation}=require('./security');
 const {resolvePrimaryGroup}=require('./primaryGroup');
 const validUsername=value=>typeof value==='string'&&/^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(value);
@@ -75,7 +77,7 @@ function register(bot,{db,owners,location=appLocation(),excludedGroupIds=[],prim
     if(!await hasStaffAuthority(db,owners,ctx.from?.id))return ctx.reply('El panel está reservado al equipo autorizado de este bot.');
     if(!location)return ctx.reply('El panel todavía no tiene una dirección HTTPS configurada.');
     if(ctx.chat.type==='private'){
-      const keyboard=new InlineKeyboard().webApp('Abrir panel de administración',location.url);
+      const keyboard=new InlineKeyboard().webApp(label('Abrir panel'),location.url);
       const pending=fallbackIds.get(ctx.from.id);
       if(pending&&pending.expiresAt>clock()&&configuredOwner(ctx.from.id)){
         fallbackIds.delete(ctx.from.id);
@@ -86,7 +88,7 @@ function register(bot,{db,owners,location=appLocation(),excludedGroupIds=[],prim
     }
     const url=await privateLink(ctx),keyboard=new InlineKeyboard();
     const hint=url?'Usa el botón y pulsa Iniciar si Telegram lo solicita.':'Abre este bot en privado y escribe /panelapp.';
-    if(url)keyboard.url('Abrir panel en privado',url);
+    if(url)keyboard.url(label('Panel en privado'),url);
     const reply=text=>url?ctx.reply(text+'\n\n'+hint,{reply_markup:keyboard}):ctx.reply(text+'\n\n'+hint);
     const rights=await currentGroupRights(ctx);
     if(rights!=='ok')return reply(diagnostic(rights));
@@ -110,7 +112,7 @@ function register(bot,{db,owners,location=appLocation(),excludedGroupIds=[],prim
     if(linked.status==='set'&&status==='main')return ctx.reply('Esta ya es la única comunidad principal. Abre el panel con /panelapp.');
     const draft=reserveConfirmation(ctx);
     if(!draft)return ctx.reply('Espera unos segundos antes de solicitar el alta de este grupo.');
-    const keyboard=new InlineKeyboard().text('Confirmar comunidad principal','staffapp_register:'+draft.token);
+    const keyboard=new InlineKeyboard().text(label('Vincular grupo'),'staffapp_register:'+draft.token);
     try{
       const title=String(ctx.chat.title||'Comunidad').slice(0,100);
       const sent=await ctx.reply('¿Vincular «'+title+'» como la ÚNICA comunidad principal de la Mini App? Debe ser el grupo Ventas Libres que deseas administrar. No se reemplazará ninguna comunidad existente ni se modificarán permisos. Si la base no permite guardar el vínculo, podrás consultar el ID en privado.',{reply_markup:keyboard});

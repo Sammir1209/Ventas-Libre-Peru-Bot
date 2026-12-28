@@ -1,6 +1,8 @@
 'use strict';
 const { randomBytes }=require('node:crypto');
 const { InlineKeyboard }=require('grammy');
+const {buttonLabel,DECORATION}=require('../../utils/communityStyle');
+const label=value=>buttonLabel(value,{decoration:DECORATION.sansBold});
 const { escapeHtml }=require('../../utils/formatting');
 const { hasStaffAuthority }=require('../staffApp/security');
 const {createPublicationGate}=require('./publicationGate');
@@ -47,8 +49,8 @@ function render(draft,preview){
   return base.join('\n');
 }
 function keyboard(token){
-  return new InlineKeyboard().text('Publicar aquí','sgan:send:'+token).primary().row()
-    .text('Editar texto','sgan:edit:'+token).text('Cancelar','sgan:cancel:'+token).danger();
+  return new InlineKeyboard().text(label('Publicar aquí'),'sgan:send:'+token).primary().row()
+    .text(label('Editar texto'),'sgan:edit:'+token).text(label('Cancelar'),'sgan:cancel:'+token).danger();
 }
 function createSingleGroupAnnouncements({db,owners=[],excludedGroupIds=[],clock=Date.now,makeToken=()=>randomBytes(9).toString('base64url'),publicationGate=createPublicationGate()}){
   const records=new Map(),active=new Map(),previewRate=new Map();

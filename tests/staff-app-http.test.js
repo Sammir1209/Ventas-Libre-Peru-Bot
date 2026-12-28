@@ -69,9 +69,10 @@ test('Private aliases render HTTPS WebApp only for authorized staff; group uses 
  const handlers={};register({command:(name,handler)=>handlers[name]=handler,callbackQuery:()=>{}},{db:{getStaffMember:async()=>null},owners:[7],location:{url:origin+'/staff-app/'}});
  const effects=[];const ctx={chat:{type:'private'},from:{id:7},me:{username:'fixtureStaffBot'},reply:async(...args)=>effects.push(args)};
  await handlers.staffapp(ctx);await handlers.panelapp(ctx);
- for(const reply of effects)assert.equal(reply[1].reply_markup.inline_keyboard[0][0].web_app.url,origin+'/staff-app/');
+ for(const reply of effects){const button=reply[1].reply_markup.inline_keyboard[0][0];assert.equal(button.text,'𝗔𝗕𝗥𝗜𝗥 𝗣𝗔𝗡𝗘𝗟');assert.equal(button.web_app.url,origin+'/staff-app/');}
  await handlers.staffapp({...ctx,from:{id:8}});assert.equal(effects[2].length,1);
  await handlers.panelapp({...ctx,chat:{type:'supergroup'}});
+ assert.equal(effects[3][1].reply_markup.inline_keyboard[0][0].text,'𝗣𝗔𝗡𝗘𝗟 𝗘𝗡 𝗣𝗥𝗜𝗩𝗔𝗗𝗢');
  assert.equal(effects[3][1].reply_markup.inline_keyboard[0][0].url,'https://t.me/fixtureStaffBot?start=panelapp');
  assert.equal(effects[3][1].reply_markup.inline_keyboard[0][0].web_app,undefined);
  await handlers.panelapp({...ctx,chat:{type:'group'},from:{id:8}});assert.equal(effects[4].length,1);

@@ -1,6 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { Bot, InputFile } = require('grammy');
 const { register } = require('../src/modules/branding/handler');
 
@@ -65,9 +67,12 @@ test('group /logo previews first; only the initiating admin can confirm once', a
   const f = fixture();
   await f.command();
   const menuId = f.menuId();
+  assert.deepEqual(f.latest('sendMessage').reply_markup.inline_keyboard.flat().map(b=>b.text),['🎆 𝗔𝗡̃𝗢 𝗡𝗨𝗘𝗩𝗢 𝟮𝟬𝟮𝟳','🛒 𝗖𝗟𝗔́𝗦𝗜𝗖𝗢','𝗖𝗔𝗡𝗖𝗘𝗟𝗔𝗥']);
   await f.act(f.selectData(), menuId);
   const previewId = f.menuId(), confirm = f.confirmData();
   assert.ok(f.latest('sendPhoto').photo instanceof InputFile);
+  assert.deepEqual(f.latest('sendPhoto').reply_markup.inline_keyboard.flat().map(b=>b.text),['✅ 𝗖𝗢𝗡𝗙𝗜𝗥𝗠𝗔𝗥','𝗖𝗔𝗡𝗖𝗘𝗟𝗔𝗥']);
+  assert.equal(f.latest('sendPhoto').photo.filename, 'VLP-Ano-Nuevo-2027-Edicion.png');
   assert.equal(f.mutations().length, 0);
   await f.act(confirm, previewId, group, other);
   await f.act(confirm, previewId, otherGroup);
@@ -79,6 +84,7 @@ test('group /logo previews first; only the initiating admin can confirm once', a
   assert.equal(method, 'setChatPhoto');
   assert.equal(payload.chat_id, group.id);
   assert.ok(payload.photo instanceof InputFile);
+  assert.equal(payload.photo.filename, 'VLP-Ano-Nuevo-2027-Edicion.png');
   assert.match(f.latest('sendMessage').text, /actualizada/);
 });
 
@@ -90,6 +96,7 @@ test('cancellation and replaced menus never mutate a profile', async () => {
   await f.act(oldSelect, oldId);
   assert.equal(f.calls.filter(x => x.method === 'sendPhoto').length, 0);
   await f.act(f.selectData(1), f.menuId());
+  assert.equal(f.latest('sendPhoto').photo.filename, 'VLP-Identidad-2027.png');
   const previewId = f.menuId(), confirm = f.confirmData(), cancel = f.confirmData(1);
   await f.act(cancel, previewId);
   await f.act(confirm, previewId);
@@ -174,4 +181,15 @@ test('expired menu cannot be used for a preview or profile update', async t => {
   await f.act(data, id);
   assert.equal(f.calls.filter(x => x.method === 'sendPhoto').length, 0);
   assert.equal(f.mutations().length, 0);
+});
+
+test('new seasonal preset is a compact square PNG; original card asset remains separate', () => {
+  const directory=path.join(__dirname,'../src/assets/branding');
+  const data=fs.readFileSync(path.join(directory,'VLP-Ano-Nuevo-2027-Edicion.png'));
+  assert.equal(data.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+  assert.equal(data.readUInt32BE(16),1024);
+  assert.equal(data.readUInt32BE(20),1024);
+  assert.ok(data.length<1500000);
+  assert.ok(fs.existsSync(path.join(directory,'VLP-Ano-Nuevo-2027.png')));
+  assert.notDeepEqual(data,fs.readFileSync(path.join(directory,'VLP-Ano-Nuevo-2027.png')));
 });

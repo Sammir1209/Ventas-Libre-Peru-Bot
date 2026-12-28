@@ -6,7 +6,7 @@ const { InputFile } = require('grammy');
 const { heading, buttonLabel, DECORATION } = require('../../utils/communityStyle');
 
 const THEMES = Object.freeze({
-  year: Object.freeze({ title: 'Año Nuevo 2027', file: 'VLP-Ano-Nuevo-2027.png' }),
+  year: Object.freeze({ title: 'Año Nuevo 2027', file: 'VLP-Ano-Nuevo-2027-Edicion.png' }),
   classic: Object.freeze({ title: 'Identidad clásica 2027', file: 'VLP-Identidad-2027.png' }),
 });
 const ASSETS = path.join(__dirname, '..', '..', 'assets', 'branding');
@@ -109,7 +109,7 @@ function register(bot) {
         '\nElige un diseño para ver la vista previa. Nada cambiará hasta que confirmes.',
         { parse_mode: 'HTML', reply_markup: keyboard(
           [button('🎆  Año Nuevo 2027', nonce, 'year')],
-          [button('🛒  Identidad clásica', nonce, 'classic')],
+          [button('🛒  Clásico', nonce, 'classic')],
           [button('Cancelar', nonce, 'cancel')],
         ) },
       );
@@ -152,7 +152,7 @@ function register(bot) {
           caption: `<b>${THEMES[action].title}</b>\n\nDestino: ${session.target === 'group' ? 'este grupo' : 'este bot'}.\nEsta imagen se aplicará solo al confirmar.\nLa autorización vence en 5 minutos.`,
           parse_mode: 'HTML',
           reply_markup: keyboard(
-            [button('✅ Confirmar cambio', nonce, 'confirm')],
+            [button('✅ Confirmar', nonce, 'confirm')],
             [button('Cancelar', nonce, 'cancel')],
           ),
         });
