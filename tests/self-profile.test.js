@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Bot } = require('grammy');
 const { selfProfile, cleanName, renderSelfProfile, textSelfProfile } = require('../src/modules/selfProfile/card');
+const {profilePresentation,profileTextEntities,STATUS_HEADING}=require('../src/modules/selfProfile/profileText');
 const { getOwnAvatar, boundedImage } = require('../src/modules/selfProfile/avatar');
 const { createCanvas, loadImage } = require('@napi-rs/canvas');
 const { prepareIdentity }=require('../src/modules/selfProfile/identityText');
@@ -125,7 +126,8 @@ test('private /info starts with native text and no avatar, render, DB or members
     registeredGroup: async () => { throw Error('No DB probe'); } })(ctx);
   assert.deepEqual(renderer.renders, []);
   assert.equal(photos.length, 0);
-  assert.equal(replies[0].text,textSelfProfile(SELF,{showOwnId:true}));
+  assert.equal(replies[0].text,profilePresentation(SELF,{showOwnId:true}).text);
+  assert.deepEqual(replies[0].options.entities,profilePresentation(SELF,{showOwnId:true}).entities);
   assert.deepEqual(replies[0].options.reply_markup.inline_keyboard[0].map(x=>x.text),['𝗧𝗔𝗥𝗝𝗘𝗧𝗔','𝗩𝗘𝗥𝗜𝗙𝗜𝗖𝗔𝗥']);
   assert.deepEqual(replies[0].options.reply_markup.inline_keyboard[0].map(x=>x.style),['primary','success']);
   assert.equal(replies[0].options.protect_content,true);
@@ -343,7 +345,7 @@ test('styled Unicode, accents and emoji use registered families; unsupported scr
   assert.equal(prepareIdentity('山田太郎').complete,false);
   assert.equal(prepareIdentity('山田太郎').text,'Nombre en el texto');
   const user={...SELF,first_name:styled,last_name:'Álex <literal>  山田',username:'lucia_demo'};
-  const txt=textSelfProfile(user,{showOwnId:true});
+  const txt=profilePresentation(user,{showOwnId:true}).text;
   assert.ok(txt.includes('Nombre: '+styled+' Álex <literal>  山田'));
   const image=await loadImage(await renderSelfProfile(user,{showOwnId:true}));
   assert.equal(image.width,600);
@@ -390,15 +392,16 @@ test('missing clusters preserve surrounding name and caption; entirely unsupport
   assert.equal(textSelfProfile(user,{showOwnId:true}).split('\n')[1],'Nombre: '+mixed);
   const renderer=fakeRenderer(),{ctx,photos}=privateContext({from:user});
   await createHandler(renderer)(ctx);
-  assert.equal(photos[0].options.caption,textSelfProfile(user,{showOwnId:true}));
+  assert.equal(photos[0].options.caption,profilePresentation(user,{showOwnId:true}).text);
+  assert.deepEqual(photos[0].options.caption_entities,profilePresentation(user,{showOwnId:true}).entities);
   const buffer=await renderSelfProfile(user,{showOwnId:true});
   const image=await loadImage(buffer);
   assert.equal(image.width,600);assert.equal(image.height,580);assert.ok(buffer.length<=120*1024);
   if(process.env.PROFILE_SAMPLE_DIR)fs.writeFileSync(path.join(process.env.PROFILE_SAMPLE_DIR,'unicode-fixture-mixed.jpg'),buffer);
 });
 
-const GROUP_CAPTION=textSelfProfile(OTHER,{groupRole:'Miembro'});
-const PRIVATE_TEXT=textSelfProfile(SELF,{showOwnId:true});
+const GROUP_CAPTION=profilePresentation(OTHER,{groupRole:'Miembro'}).text;
+const PRIVATE_TEXT=profilePresentation(SELF,{showOwnId:true}).text;
 
 
 function callbackContext({chatId=CHAT,scope='group',actor=SELF,messageId=77,
@@ -554,22 +557,28 @@ test('real grammY mock transport starts text, converts same message to image, th
     if(method==='sendMessage'){
       assert.deepEqual(payload.reply_markup.inline_keyboard[0].map(x=>x.style),['primary','success']);
       assert.equal(payload.protect_content,true);
+      assert.deepEqual(payload.entities,profileTextEntities(payload.text));
+      assert.equal(payload.parse_mode,undefined);
       card={message_id:77,date:1,chat:{id:SELF.id,type:'private',first_name:SELF.first_name},from:BOT,
-        text:payload.text,reply_markup:payload.reply_markup};
+        text:payload.text,entities:payload.entities,reply_markup:payload.reply_markup};
       return {ok:true,result:card};
     }
     if(method==='editMessageMedia'){
       assert.equal(payload.chat_id,SELF.id);assert.equal(payload.message_id,77);
       assert.equal(payload.media.type,'photo');assert.equal(payload.media.caption,card.text);
+      assert.deepEqual(payload.media.caption_entities,card.entities);
+      assert.equal(payload.media.parse_mode,undefined);
       assert.deepEqual(payload.reply_markup.inline_keyboard[0].map(x=>x.style),['success','primary']);
-      const {text,...rest}=card;
-      card={...rest,caption:payload.media.caption,reply_markup:payload.reply_markup,
+      const {text,entities,...rest}=card;
+      card={...rest,caption:payload.media.caption,caption_entities:payload.media.caption_entities,reply_markup:payload.reply_markup,
         photo:[{file_id:'fixture',file_unique_id:'fixture',width:600,height:580}]};
       return {ok:true,result:card};
     }
     if(method==='editMessageCaption'){
       assert.equal(payload.chat_id,SELF.id);assert.equal(payload.message_id,77);
-      card={...card,caption:payload.caption,reply_markup:payload.reply_markup};
+      assert.deepEqual(payload.caption_entities,profileTextEntities(payload.caption));
+      assert.equal(payload.parse_mode,undefined);
+      card={...card,caption:payload.caption,caption_entities:payload.caption_entities,reply_markup:payload.reply_markup};
       return {ok:true,result:card};
     }
     if(method==='answerCallbackQuery')return {ok:true,result:true};
@@ -578,7 +587,7 @@ test('real grammY mock transport starts text, converts same message to image, th
   register(bot);
   await bot.handleUpdate({update_id:11,message:{message_id:2,date:1,chat:{id:SELF.id,type:'private',first_name:SELF.first_name},
     from:SELF,text:'/info',entities:[{type:'bot_command',offset:0,length:5}]}});
-  const base=card.text;
+  const base=card.text,baseEntities=card.entities;
   assert.deepEqual(card.reply_markup.inline_keyboard[0].map(x=>x.text),['𝗧𝗔𝗥𝗝𝗘𝗧𝗔','𝗩𝗘𝗥𝗜𝗙𝗜𝗖𝗔𝗥']);
   async function tap(i,index=0){
     await bot.handleUpdate({update_id:i,callback_query:{id:'fixture-'+i,from:SELF,chat_instance:'fixture-chat',
@@ -594,6 +603,7 @@ test('real grammY mock transport starts text, converts same message to image, th
   assert.equal(card.reply_markup.inline_keyboard[0][1].style,'primary');
   await tap(14);
   assert.equal(card.caption,base);
+  assert.deepEqual(card.caption_entities,baseEntities);
   assert.deepEqual(card.reply_markup,imageInitial);
   assert.deepEqual(calls,['sendMessage','editMessageMedia','answerCallbackQuery','editMessageCaption','answerCallbackQuery','editMessageCaption','answerCallbackQuery']);
 });
@@ -672,4 +682,52 @@ test('unauthorized, expired, changed or failed card request never publishes new 
   clock=3*60*1000+1;
   const late=callbackContext({token:ticket.token,action:'card',kind:'text',text:GROUP_CAPTION,api});
   await actions.handle(late.ctx);assert.equal(renders,1);assert.equal(media,1);
+});
+
+
+test('native text presentation preserves styled Unicode and emoji with exact UTF-16 entity spans',()=>{
+  const user={...SELF,first_name:'꧁𝗟𝘂𝗰𝗶́𝗮 🪽👩‍💻 <b>&_',last_name:'Álex  𝕋𝕠𝕣𝕣𝕖𝕤',username:'lucia_demo'};
+  const view=profilePresentation(user,{showOwnId:true});
+  assert.equal(view.text.split('\n')[1],'Nombre: '+user.first_name+' '+user.last_name);
+  const slices=view.entities.map(e=>[e.type,view.text.slice(e.offset,e.offset+e.length)]);
+  assert.deepEqual(slices,[
+    ['bold','MI PERFIL PERSONAL'],['bold','Nombre:'],['bold','Usuario:'],['code','@lucia_demo'],
+    ['bold','ID de Telegram:'],['code','101'],['bold',STATUS_HEADING],
+    ['bold','Rol en grupo:'],['italic','No consultado'],['bold','Verificación:'],
+    ['italic','No consultada'],['italic','Vista privada · Solo datos de tu cuenta de Telegram.'],
+  ]);
+  const username=view.entities.find(e=>e.type==='code');
+  assert.equal(username.offset,view.text.indexOf('@lucia_demo'));
+  assert.ok(username.offset>Array.from(view.text.slice(0,username.offset)).length);
+  for(const [index,e] of view.entities.entries()){
+    assert.ok(e.offset>=0&&e.length>0&&e.offset+e.length<=view.text.length);
+    if(index)assert.ok(view.entities[index-1].offset+view.entities[index-1].length<=e.offset);
+  }
+  const group=profilePresentation({...user,id:9876543210},{groupRole:'Miembro'});
+  assert.doesNotMatch(group.text,/9876543210|ID de Telegram/);
+  assert.deepEqual(group.entities.filter(e=>e.type==='code').map(e=>group.text.slice(e.offset,e.offset+e.length)),['@lucia_demo']);
+  const expanded=group.text+'\n\nMEMBRESÍA ACTUAL\nEstado: Confirmada en este grupo.\nRol general: Miembro.';
+  const expandedEntities=profileTextEntities(expanded);
+  assert.deepEqual(expandedEntities.slice(0,group.entities.length),group.entities);
+  assert.deepEqual(expandedEntities.slice(group.entities.length).map(e=>[e.type,expanded.slice(e.offset,e.offset+e.length)]),
+    [['bold','MEMBRESÍA ACTUAL'],['bold','Estado:'],['italic','Confirmada en este grupo.'],['bold','Rol general:'],['italic','Miembro.']]);
+});
+
+test('special name text to on-demand card keeps original text/entities and no HTML parsing',async()=>{
+  const user={...SELF,first_name:'𝗦𝘁𝗮𝗿 🦅 <a>',last_name:'Álex'};
+  const view=profilePresentation(user,{showOwnId:true});
+  let edited;
+  const actions=createProfileActions({ownAvatar:async()=>null,renderCard:async u=>{
+    assert.equal(u.first_name,user.first_name+' '+user.last_name);
+    return Buffer.from([255,216,255]);
+  },makeInput:v=>v});
+  const {ctx}=privateContext({from:user});
+  const ticket=actions.prepare(ctx,user,{showOwnId:true,kind:'text'});
+  actions.bind(ticket,{message_id:77,chat:{id:user.id},from:BOT,text:view.text},{kind:'text',text:view.text});
+  const callback=callbackContext({token:ticket.token,action:'card',chatId:user.id,scope:'private',actor:user,
+    kind:'text',text:view.text,api:{async editMessageMedia(chat,id,media){edited=media;return true;}}});
+  await actions.handle(callback.ctx);
+  assert.equal(edited.caption,view.text);
+  assert.deepEqual(edited.caption_entities,view.entities);
+  assert.equal(edited.parse_mode,undefined);
 });

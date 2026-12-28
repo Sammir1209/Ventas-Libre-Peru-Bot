@@ -1,7 +1,8 @@
 'use strict';
 
 const { InputFile } = require('grammy');
-const { renderSelfProfile, textSelfProfile } = require('./card');
+const { renderSelfProfile } = require('./card');
+const {profilePresentation}=require('./profileText');
 const { getOwnAvatar } = require('./avatar');
 const { CALLBACK, createProfileActions } = require('./actions');
 
@@ -65,19 +66,19 @@ async function authorizeCurrentGroup(ctx,chatId,targetId,registeredGroup){
 async function renderAndSend(ctx,user,options,{render,makeInput,actions}){
   // Native Telegram text is the authoritative visible name. No font
   // substitutions, HTML interpolation or stylized identity in the caption.
-  const text=textSelfProfile(user,options);
+  const {text,entities}=profilePresentation(user,options);
   let ticket=actions?.prepare(ctx,user,{...options,kind:'caption'});
   try{
     const image=await render(user,options);
     const sent=await ctx.replyWithPhoto(makeInput(image),{
-      caption:text,protect_content:true,...(ticket?{reply_markup:ticket.markup}:{})
+      caption:text,caption_entities:entities,protect_content:true,...(ticket?{reply_markup:ticket.markup}:{})
     });
     actions?.bind(ticket,sent,{kind:'caption',text});
   }catch{
     // A failed image delivery/render falls back to the same native text and
     // freshly bound actions, never a raw error or a lost identity.
     ticket=actions?.prepare(ctx,user,{...options,kind:'text'});
-    const sent=await ctx.reply(text,{protect_content:true,...(ticket?{reply_markup:ticket.markup}:{})});
+    const sent=await ctx.reply(text,{entities,protect_content:true,...(ticket?{reply_markup:ticket.markup}:{})});
     actions?.bind(ticket,sent,{kind:'text',text});
   }
 }
@@ -85,9 +86,9 @@ async function renderAndSend(ctx,user,options,{render,makeInput,actions}){
 // /info starts with native text; the bounded callback renders media only
 // after an explicit request and a fresh authorization check.
 async function sendTextCard(ctx,user,options,actions){
-  const text=textSelfProfile(user,options);
+  const {text,entities}=profilePresentation(user,options);
   const ticket=actions?.prepare(ctx,user,{...options,kind:'text'});
-  const sent=await ctx.reply(text,{protect_content:true,...(ticket?{reply_markup:ticket.markup}:{})});
+  const sent=await ctx.reply(text,{entities,protect_content:true,...(ticket?{reply_markup:ticket.markup}:{})});
   actions?.bind(ticket,sent,{kind:'text',text});
 }
 

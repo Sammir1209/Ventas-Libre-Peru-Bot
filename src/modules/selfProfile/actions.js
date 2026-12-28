@@ -4,6 +4,7 @@ const {buttonLabel,callbackButton,DECORATION,STYLE}=require('../../utils/communi
 const {InputFile}=require('grammy');
 const {renderSelfProfile}=require('./card');
 const {getOwnAvatar}=require('./avatar');
+const {profileTextEntities}=require('./profileText');
 
 const CALLBACK=/^vlp-profile:(card|verify|hide):([A-Za-z0-9_-]{16})$/;
 const TTL=3*60*1000, MAX=256;
@@ -109,8 +110,8 @@ function createProfileActions({authorizeGroup=async()=>null,now=Date.now,makeTok
   async function reply(ctx,text,showAlert=true){try{await ctx.answerCallbackQuery({text,show_alert:showAlert});}catch{}}
   async function editExact(ctx,record,text,markup){
     const result=record.kind==='caption'
-      ? await ctx.api.editMessageCaption(record.chatId,record.messageId,{caption:text,reply_markup:markup})
-      : await ctx.api.editMessageText(record.chatId,record.messageId,text,{reply_markup:markup});
+      ? await ctx.api.editMessageCaption(record.chatId,record.messageId,{caption:text,caption_entities:profileTextEntities(text),reply_markup:markup})
+      : await ctx.api.editMessageText(record.chatId,record.messageId,text,{entities:profileTextEntities(text),reply_markup:markup});
     // Official API returns edited Message (or True for inline messages).
     if(result!==true&&(!result||result.message_id!==record.messageId||result.chat?.id!==record.chatId))
       throw Error('Unexpected edit result');
@@ -167,7 +168,7 @@ function createProfileActions({authorizeGroup=async()=>null,now=Date.now,makeTok
           // Bot API supports editing this exact text message into media.
           // Keep the visible native text as its caption without reformatting.
           const result=await ctx.api.editMessageMedia(record.chatId,record.messageId,
-            {type:'photo',media:makeInput(image),caption:original},
+            {type:'photo',media:makeInput(image),caption:original,caption_entities:profileTextEntities(original)},
             {reply_markup:keyboard(token,record.profileUrl,record.expanded,'caption')});
           if(result!==true&&(!result||result.message_id!==record.messageId||result.chat?.id!==record.chatId))
             throw Error('Unexpected media edit result');
