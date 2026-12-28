@@ -8,25 +8,6 @@ const redisDb = require('../../../database/redis');
 
 class UnmuteExecutorAgent {
   /**
-   * Ejecuta el desmuteo del miembro utilizando permisos independientes y fallback.
-   */
-  static async executeUnmute(api, chatId, userId) {
-    if (!chatId || !userId) return false;
-
-    try {
-      const group = await api.getChat(chatId);
-      const member = await api.getChatMember(chatId, userId);
-      if (member?.status === 'member' || member?.status === 'administrator' || member?.status === 'creator') return true;
-      if (member?.status !== 'restricted' || member.is_member !== true || !group?.permissions) return false;
-      // Restore the group's baseline; do not grant privileges above the group defaults.
-      await api.restrictChatMember(chatId, userId, group.permissions, { use_independent_chat_permissions: true });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  /**
    * Registra y persiste la verificación en Base de Datos y Caché.
    */
   static async persistVerification(userId, tenantId = null) {

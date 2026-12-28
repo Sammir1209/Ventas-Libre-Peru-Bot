@@ -1,5 +1,10 @@
 // New-member onboarding only; no background membership scanning.
 const active = new Set();
+function acquireVerificationLock(key) {
+  if (active.has(key)) return null;
+  active.add(key);
+  return () => active.delete(key);
+}
 function validMember(member) {
   return ['creator', 'administrator', 'member'].includes(member?.status)
     || (member?.status === 'restricted' && member.is_member === true);
@@ -52,8 +57,8 @@ async function completeOnboarding(ctx, { getChannels, getPending, persist, remov
     return answer(ctx, { text: 'Usa el aviso de verificación de tu grupo.', show_alert: true });
   }
   const lockKey = [ctx.tenant?.id || 'global', chatId, clickerId].join(':');
-  if (active.has(lockKey)) return answer(ctx, { text: 'Estamos comprobando tu ingreso. Espera un momento.' });
-  active.add(lockKey);
+  const releaseLock = acquireVerificationLock(lockKey);
+  if (!releaseLock) return answer(ctx, { text: 'Estamos comprobando tu ingreso. Espera un momento.' });
   try {
     const pending = await getPending(chatId, clickerId);
     if (!pending || Number(pending.welcome_msg_id) !== Number(msg.message_id)) {
@@ -77,7 +82,7 @@ async function completeOnboarding(ctx, { getChannels, getPending, persist, remov
   } catch {
     return answer(ctx, { text: 'Telegram no pudo comprobar tu membresía ahora. Vuelve a intentarlo o avisa al equipo.', show_alert: true });
   } finally {
-    active.delete(lockKey);
+    releaseLock();
   }
 }
-module.exports = { resolveRequiredChats, verifyMembership, completeOnboarding };
+module.exports = { resolveRequiredChats, verifyMembership, completeOnboarding, acquireVerificationLock };

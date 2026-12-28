@@ -10,9 +10,9 @@ const { toMathBold } = require('../../utils/aesthetic');
 // ── Sub-Agentes Especializados de Verificación ──
 const SentinelAgent = require('./agents/sentinelAgent');
 const UIAgent = require('./agents/uiAgent');
-const { resolveRequiredChats, verifyMembership, completeOnboarding } = require('./onboarding');
+const { resolveRequiredChats, verifyMembership, completeOnboarding, acquireVerificationLock } = require('./onboarding');
 const UnmuteExecutorAgent = require('./agents/unmuteExecutorAgent');
-const AntiBypassGatekeeperAgent = require('./agents/antiBypassGatekeeperAgent');
+const { applyOwnedRestriction, releaseOwnedRestriction, successfulRelease, createSpeakerReconciler, repairIndividual, keyFor } = require('./recovery');
 
 // ══════
 // ⟡ Módulo 1: Verificación de Membresía (Estilo Group Help Profesional)
@@ -126,6 +126,46 @@ async function resolveCommunityName(ctx) {
     } catch {}
   }
   return ctx?.chat?.title || 'Ventas Libres Perú';
+}
+
+async function isRegisteredGroup(ctx, chatId) {
+  try {
+    const tenantId = ctx.tenant?.id || null;
+    const groups = await db.getAllGroups(tenantId);
+    if (!groups.some(g => Number(g.chat_id) === chatId && g.type !== 'channel'
+        && (g.tenant_id == null ? tenantId == null : String(g.tenant_id) === String(tenantId)))) return false;
+    const bot = await ctx.api.getChatMember(chatId, ctx.me?.id);
+    return ['administrator','creator'].includes(bot?.status);
+  } catch { return false; }
+}
+async function isManagedGroup(ctx, chatId) {
+  if (chatId === config.ESCROW_GROUP_ID || chatId === config.STAFF_CHAT_ID) return false;
+  try {
+    const tenantId = ctx.tenant?.id || null;
+    const disabled = await redisDb.getCache(`verify_disabled:${chatId}`);
+    if (disabled === true) return false;
+    if (disabled == null && await db.getSetting(`verify_disabled_${chatId}`,tenantId) === 'true') return false;
+    return isRegisteredGroup(ctx, chatId);
+  } catch { return false; }
+}
+const groupFolderLink = ctx => UIAgent.validFolderLink(ctx.tenant ? ctx.tenant.groups_folder_link : config.GROUPS_FOLDER_LINK);
+const renderWelcome = ctx => UIAgent.renderSuccessMessage(ctx.from,ctx.tenant?.community_name || ctx.chat?.title || 'Comunidad');
+const verifyRecoveryDependencies = {
+  getChannels:getChannelsToVerify,
+  cache:redisDb,
+  getPending:db.getPendingVerification,
+  addPending:db.addPendingVerification,
+  removePending:db.removePendingVerification,
+  persist:UnmuteExecutorAgent.persistVerification.bind(UnmuteExecutorAgent),
+  renderWelcome,
+  renderPrompt:(ctx,chats)=>({
+    text:UIAgent.renderWelcomeMessage(ctx.from,ctx.tenant?.community_name || ctx.chat?.title || 'Comunidad',chats),
+    keyboard:UIAgent.renderWelcomeKeyboard(ctx.from.id,chats,groupFolderLink(ctx)),
+  }),
+};
+const reconcileSpeaker = createSpeakerReconciler({...verifyRecoveryDependencies,isManagedGroup});
+async function restoreOnlyVerification(ctx,userId) {
+  return successfulRelease(await releaseOwnedRestriction(ctx,userId,redisDb));
 }
 
 function register(bot) {
@@ -383,6 +423,8 @@ function register(bot) {
       return;
     }
 
+    if (!await isManagedGroup({...ctx, api:ctx.api, me:ctx.me, tenant:ctx.tenant, chat},chatId)) return;
+
     // Si no se han configurado canales obligatorios para este bot o sub-bot, no activar el sistema de mutear
     const channelsRequired = await getChannelsToVerify(ctx);
     if (!channelsRequired || channelsRequired.length === 0) {
@@ -414,9 +456,10 @@ function register(bot) {
     // Lock de 25 segundos para asegurar que no se disparen múltiples bienvenidas en paralelo
     await redisDb.setCache(joinLockKey, true, 25);
 
-    // 1. Mute preventivo inmediato vía SentinelAgent
-    await SentinelAgent.applyPreventiveMute(ctx.api, chatId, userId);
 
+    const releaseLock = acquireVerificationLock([tenantId || 'global',chatId,userId].join(':'));
+    if (!releaseLock) return;
+    try {
     // 2. Registrar usuario en BD
     try {
       await db.upsertUser(userId, username, firstName);
@@ -435,20 +478,37 @@ function register(bot) {
     // 4. Enviar mensaje de bienvenida HUD ultra-compacto vía UIAgent
     try {
       const communityName = await resolveCommunityName(ctx);
-      let requirements = null;
-      try { requirements = await resolveRequiredChats(ctx.api, channelsRequired, ctx.me?.id); } catch {}
+      let requirements = null, missing = null;
+      try {
+        requirements = await resolveRequiredChats(ctx.api, channelsRequired, ctx.me?.id);
+        missing = await verifyMembership(ctx.api, requirements, userId);
+      } catch {}
+      if (missing && missing.length === 0) {
+        await UnmuteExecutorAgent.persistVerification(userId, tenantId);
+        await ctx.api.sendMessage(chatId, UIAgent.renderSuccessMessage(user,communityName),{parse_mode:'HTML'});
+        return;
+      }
+
       const welcomeText = UIAgent.renderWelcomeMessage(user, communityName, requirements);
-      const welcomeKb = UIAgent.renderWelcomeKeyboard(userId, requirements);
+      const welcomeKb = UIAgent.renderWelcomeKeyboard(userId, requirements, groupFolderLink(ctx));
 
       const welcomeMsg = await ctx.api.sendMessage(chatId, welcomeText, {
         parse_mode: 'HTML',
         reply_markup: welcomeKb,
       });
-      await db.addPendingVerification(chatId, userId, username, firstName, welcomeMsg?.message_id);
+      const recorded = await db.addPendingVerification(chatId, userId, username, firstName, welcomeMsg?.message_id);
+      // Only a new onboarding prompt with confirmed missing membership can apply a temporary hold.
+      if (recorded && welcomeMsg?.message_id && missing?.length) {
+        await applyOwnedRestriction({api:ctx.api,chat,me:ctx.me,tenant:ctx.tenant},userId,redisDb);
+      }
     } catch (sendErr) {
       console.error('⟡ Verificación: No se pudo enviar bienvenida:', sendErr.message);
       await db.addPendingVerification(chatId, userId, username, firstName, null);
     }
+    } finally {
+      releaseLock();
+    }
+
   }
 
   // ── Evento 1: Mensaje de servicio nuevo miembro ──
@@ -468,6 +528,13 @@ function register(bot) {
     try {
       const update = ctx.chatMember;
       if (!update) return;
+
+      const changed = update.new_chat_member;
+      if (changed?.user?.id && update.from?.id && update.from.id !== ctx.me?.id) {
+        const scoped = { tenant:ctx.tenant, chat:update.chat };
+        const ownershipKey = keyFor(scoped,changed.user.id);
+        if (await redisDb.getCache(ownershipKey)) await redisDb.clearCache(ownershipKey);
+      }
 
       // Si el cambio de estado fue provocado por el propio bot (ej. cuando el bot mutea), no reprocesar
       const botId = ctx.me?.id;
@@ -517,9 +584,9 @@ function register(bot) {
     welcome: current => UIAgent.renderSuccessMessage(current.from, current.tenant?.community_name || current.chat?.title || 'Ventas Libres Perú'),
     refreshPrompt: (current, chats) => current.api.editMessageText(current.chat.id, current.callbackQuery.message.message_id,
       UIAgent.renderWelcomeMessage(current.from, current.tenant?.community_name || current.chat?.title || 'Ventas Libres Perú', chats),
-      { parse_mode: 'HTML', reply_markup: UIAgent.renderWelcomeKeyboard(current.from.id, chats) }),
+      { parse_mode: 'HTML', reply_markup: UIAgent.renderWelcomeKeyboard(current.from.id, chats, groupFolderLink(current)) }),
     answer: safeAnswerCallback,
-    unmute: UnmuteExecutorAgent.executeUnmute.bind(UnmuteExecutorAgent),
+    unmute: (_api,_chatId,userId) => restoreOnlyVerification(ctx,userId),
   }));
 
   // ── Callback: Cancelar Verificación ──
@@ -586,7 +653,7 @@ function register(bot) {
       );
     } catch (err) {
       console.error('⟡ Error en /reverify:', err.message);
-      await ctx.reply(`✗ Error al activar re-verificación: ${err.message}`, { parse_mode: 'HTML' });
+      await ctx.reply('La re-verificación masiva fue retirada. Usa /revisar_ingreso para revisar solamente restricciones de ingreso registradas.');
     }
   });
 
@@ -610,7 +677,7 @@ function register(bot) {
       await ctx.reply('🔓 <b>Filtro de auditoría desactivado con éxito.</b>', { parse_mode: 'HTML' });
     } catch (err) {
       console.error('⟡ Error en /unreverify:', err.message);
-      await ctx.reply(`✗ Error al desactivar re-verificación: ${err.message}`, { parse_mode: 'HTML' });
+      await ctx.reply('No se cambiaron los permisos generales del grupo. Revísalos desde la administración de Telegram.');
     }
   });
 
@@ -641,49 +708,13 @@ function register(bot) {
       }
       await redisDb.setCache(lockKey, true, 3);
 
-      const channels = await getChannelsToVerify(ctx);
-      if (!channels || channels.length === 0) {
-        if (!chatId || !await UnmuteExecutorAgent.executeUnmute(ctx.api, chatId, userId)) return safeAnswerCallback(ctx, { text: 'No pudimos activar tu ingreso. Solicita ayuda.', show_alert: true });
-        return safeAnswerCallback(ctx, {
-          text: '✅ ¡Estás verificado! Ya puedes escribir libremente en el grupo.',
-          show_alert: true,
-        });
-      }
-
-      const requiredChats = await resolveRequiredChats(ctx.api, channels, ctx.me?.id);
-      const missingChannels = await verifyMembership(ctx.api, requiredChats, userId);
-
-      if (missingChannels.length > 0) {
-        const missingCount = missingChannels.length;
-        return safeAnswerCallback(ctx, {
-          text: `⚠️ ACCESO DENEGADO\n\nAún no estás unido a los canales obligatorios (${missingCount} faltante${missingCount > 1 ? 's' : ''}).\n\nPresiona [ 📢 Ver Canales Requeridos ] para unirte y desbloquear tu chat.`,
-          show_alert: true,
-        });
-      }
-
-      // Si cumple todos los canales:
-      if (!chatId || !await UnmuteExecutorAgent.executeUnmute(ctx.api, chatId, userId)) return safeAnswerCallback(ctx, { text: 'No pudimos activar tu ingreso. Solicita ayuda.', show_alert: true });
-      const tenantKey = ctx.tenant?.id || 'global';
-      await redisDb.setCache(`verified_user:${tenantKey}:${userId}`, true, 86400 * 30);
-      if (tenantKey === 'global') {
-        await redisDb.setCache(`verified_user:${userId}`, true, 86400 * 30);
-        await db.verifyUser(userId).catch(() => {});
-      }
-
-      // Limpiar mensaje de advertencia del usuario en el grupo si existía
-      if (chatId) {
-        try {
-          const warnMsgId = await redisDb.getCache(`reverify_warn_msg:${chatId}:${userId}`);
-          if (warnMsgId) {
-            await ctx.api.deleteMessage(chatId, Number(warnMsgId)).catch(() => {});
-            await redisDb.clearCache(`reverify_warn_msg:${chatId}:${userId}`);
-          }
-        } catch {}
-      }
-
-      return safeAnswerCallback(ctx, {
-        text: '🎉 ¡VERIFICACIÓN EXITOSA!\n\nTus permisos han sido activados correctamente. Ya puedes escribir y participar en el grupo.',
-        show_alert: true,
+      if (!await isRegisteredGroup(ctx,chatId)) return safeAnswerCallback(ctx,{text:'Este grupo no tiene una verificación configurada.',show_alert:true});
+      const requirements = await resolveRequiredChats(ctx.api, await getChannelsToVerify(ctx), ctx.me?.id);
+      const missing = await verifyMembership(ctx.api, requirements, userId);
+      if (missing.length) return safeAnswerCallback(ctx,{text:`Faltan ${missing.length} comunidades. Revisa tu aviso de ingreso.`,show_alert:true});
+      return safeAnswerCallback(ctx,{
+        text:'Membresía comprobada. Si tienes una restricción, solicita revisión individual al equipo. No se han cambiado permisos.',
+        show_alert:true,
       });
     } catch (err) {
       console.error('⟡ Error en callback reverify_check:', err.message);
@@ -737,371 +768,60 @@ bot.callbackQuery(['reverify_channels', /^reverify_channels(?::(\d+))?$/], async
     }
   });
 
-  // ── Interceptor de Mensajes & Escudo Anti-Bypass Permanente (AntiBypassGatekeeperAgent) ──
-  bot.on('message', async (ctx, next) => {
-    try {
-      if (!ctx.chat || (ctx.chat.type !== 'group' && ctx.chat.type !== 'supergroup')) {
-        return next();
-      }
-
-      // Evaluar con el sub-agente AntiBypassGatekeeperAgent
-      return await AntiBypassGatekeeperAgent.handleIncomingMessage(ctx, next);
-    } catch (err) {
-      console.error('⟡ Error en interceptor de mensajes anti-bypass:', err.message);
-      return next();
-    }
+  // Reconciliation is triggered only by the speaking member; never deletes their message or mutes them.
+  bot.on('message', async (ctx,next) => {
+    try { await reconcileSpeaker(ctx); } catch {}
+    return next();
   });
+  bot.command('revisar_ingreso', async ctx => {
+    if (ctx.chat?.type !== 'supergroup') return;
+    const userId=Number(String(ctx.match || '').trim());
+    if (!Number.isSafeInteger(userId) || userId <= 0) return ctx.reply('Uso: /revisar_ingreso ID_DE_USUARIO (solo administradores).');
+    const result=await repairIndividual(ctx,userId,{...verifyRecoveryDependencies,isManagedGroup:isRegisteredGroup});
+    const messages={
+      released:'Ingreso revisado: se retiró únicamente la restricción de verificación registrada.',
+      already_allowed:'Ingreso revisado: el miembro ya estaba permitido. No se modificaron sus permisos.',
+      manual_review:'No existe evidencia suficiente de que la restricción actual sea de verificación. Revisa individualmente los permisos y sanciones en Telegram; no se hizo ningún desmuteo.',
+      missing:'La membresía requerida aún no está completa. No se modificaron permisos.',
+      error:'Telegram no pudo completar la revisión. Reintenta más tarde; no se aprobaron cambios no comprobados.',
+      busy:'Ya se está comprobando este ingreso.',
+      denied:'Solo los administradores de esta comunidad registrada pueden usar esta función.',
+    };
+    return ctx.reply(messages[result] || 'No se realizó ningún cambio.');
+  });
+
 }
 
 
 /**
  * Remueve completamente las restricciones de un usuario (desmuteo estilo Group Help / Bot API estándar).
  */
-async function unmuteMember(ctx, userId) {
-  const chatId = ctx.chat?.id || ctx.callbackQuery?.message?.chat?.id;
-  if (!chatId) {
-    console.error(`⟡ Unmute: No se pudo determinar chatId para usuario ${userId}`);
-    return false;
-  }
-
-  console.log(`⟡ Iniciando proceso de desmuteo para ${userId} en chat ${chatId}...`);
-
-  const fullMemberPerms = {
-    can_send_messages: true,
-    can_send_audios: true,
-    can_send_documents: true,
-    can_send_photos: true,
-    can_send_videos: true,
-    can_send_video_notes: true,
-    can_send_voice_notes: true,
-    can_send_polls: true,
-    can_send_other_messages: true,
-    can_add_web_page_previews: true,
-    can_invite_users: true,
-  };
-
-  let unmutedSuccessfully = false;
-
-  // 1. Intento principal: restrictChatMember con permisos independientes (Bot API 6.5+)
-  try {
-    await ctx.api.restrictChatMember(chatId, userId, fullMemberPerms, {
-      use_independent_chat_permissions: true,
-    });
-    unmutedSuccessfully = true;
-    console.log(`✓ [Intento 1] restrictChatMember exitoso para ${userId} en ${chatId}`);
-  } catch (err1) {
-    console.warn(`⟡ Falló intento 1 de desmuteo (${err1.message}), probando modo estándar...`);
-
-    // 2. Intento secundario: restrictChatMember estándar sin use_independent_chat_permissions
-    try {
-      await ctx.api.restrictChatMember(chatId, userId, fullMemberPerms);
-      unmutedSuccessfully = true;
-      console.log(`✓ [Intento 2] restrictChatMember estándar exitoso para ${userId} en ${chatId}`);
-    } catch (err2) {
-      console.warn(`⟡ Falló intento 2 de desmuteo (${err2.message}), probando permiso mínimo...`);
-
-      // 3. Intento terciario: únicamente can_send_messages
-      try {
-        await ctx.api.restrictChatMember(chatId, userId, { can_send_messages: true });
-        unmutedSuccessfully = true;
-        console.log(`✓ [Intento 3] restrictChatMember mínimo exitoso para ${userId} en ${chatId}`);
-      } catch (err3) {
-        console.error(`🚨 ERROR CRÍTICO desmuteando a ${userId} en ${chatId}: ${err3.message}`);
-        console.error(`👉 Verifica que el Bot tenga permiso de Administrador con "Restringir miembros" (can_restrict_members) en este grupo.`);
-      }
-    }
-  }
-
-  // 4. Respaldo por MTProto directo si el Userbot está activo
-  try {
-    const userbot = require('../../userbot/client');
-    if (userbot && userbot.isConnected && userbot.isConnected()) {
-      await userbot.unrestrictUser(chatId, userId);
-      console.log(`✓ Desmuteo MTProto Userbot enviado para ${userId} en ${chatId}`);
-    }
-  } catch {}
-
-  // 5. Marcar como verificado en Redis y BD + Quitar de pending_verifications
-  let welcomeMsgId = ctx.callbackQuery?.message?.message_id || null;
-  try {
-    const pending = await db.getPendingVerification(chatId, userId);
-    if (pending && pending.welcome_msg_id) {
-      welcomeMsgId = welcomeMsgId || pending.welcome_msg_id;
-    }
-    await db.removePendingVerification(chatId, userId);
-    const tenantKey = ctx?.tenant?.id || 'global';
-    await redisDb.setCache(`verified_user:${tenantKey}:${userId}`, true, 86400 * 30);
-    if (tenantKey === 'global') {
-      await redisDb.setCache(`verified_user:${userId}`, true, 86400 * 30);
-      await db.verifyUser(userId);
-    }
-  } catch (dbErr) {
-    console.error('⟡ Error actualizando estado de verificación en BD:', dbErr.message);
-  }
-
-  // 6. Mensaje de bienvenida y éxito en el chat
-  try {
-    const user = await db.getUser(userId);
-    const firstName = user?.first_name || ctx.from?.first_name || 'Usuario';
-    const username = user?.username || ctx.from?.username || null;
-
-    const communityName = await resolveCommunityName(ctx);
-
-    await ctx.api.sendMessage(
-      chatId,
-      templates.verificationSuccess(username, firstName, communityName),
-      { parse_mode: 'HTML' }
-    );
-  } catch (msgErr) {
-    console.warn('⟡ No se pudo enviar mensaje de éxito:', msgErr.message);
-  }
-
-  // 7. Limpiar mensaje de bienvenida original para mantener el grupo limpio
-  if (welcomeMsgId) {
-    try {
-      await ctx.api.deleteMessage(chatId, welcomeMsgId);
-    } catch {}
-  }
-
-  return unmutedSuccessfully;
+async function unmuteMember(ctx,userId) {
+  return restoreOnlyVerification(ctx,userId);
 }
 
 /**
  * Comprueba si un usuario está autorizado a hablar sin ser interrumpido.
  * Exime administradores, staff y usuarios que ya estén verificados o unidos a todos los canales.
  */
-async function isUserEligibleToSpeak(ctx, userId) {
-  if (ctx.from?.is_bot) return true;
-
-  // 1. Si es Creador o Administrador del grupo en Telegram -> Puede hablar
+async function isUserEligibleToSpeak(ctx,userId) {
+  // Compatibility only: current sender and configured group. Never approve a restriction.
+  if (!userId || userId !== ctx.from?.id || !await isManagedGroup(ctx,ctx.chat?.id)) return false;
   try {
-    const member = await ctx.api.getChatMember(ctx.chat.id, userId);
-    if (member && (member.status === 'creator' || member.status === 'administrator')) {
-      return true;
-    }
-  } catch {}
-
-  // 2. Si es Staff del bot o de este tenant -> Puede hablar
-  try {
-    const staff = await db.getStaffMember(userId, ctx.tenant?.id || null);
-    if (staff) return true;
-  } catch {}
-
-  const tenantKey = ctx.tenant?.id || 'global';
-
-  // 3. Si ya está marcado como verificado en Redis -> Puede hablar
-  const cachedVerified = await redisDb.getCache(`verified_user:${tenantKey}:${userId}`);
-  if (cachedVerified) return true;
-
-  // 4. Si ya está verificado en la Base de Datos -> Puede hablar
-  try {
-    const u = await db.getUser(userId);
-    if (u && (u.verified || u.is_verified)) {
-      await redisDb.setCache(`verified_user:${tenantKey}:${userId}`, true, 86400 * 30);
-      return true;
-    }
-  } catch {}
-
-  // 5. Si no está en BD, chequear si ya está unido a los canales obligatorios
-  const channels = await getChannelsToVerify(ctx);
-  if (!channels || channels.length === 0) {
-    return true; // No hay canales obligatorios
-  }
-
-  let allJoined = true;
-  for (const channel of channels) {
-    let targetChatId = channel;
-    if (typeof channel === 'string' && (channel.includes('3My6QWWVjMw2Mzc8') || channel.includes('MADRE'))) {
-      targetChatId = -1002561445231;
-    }
-
-    try {
-      const member = await ctx.api.getChatMember(targetChatId, userId);
-      const validStatuses = ['creator', 'administrator', 'member'];
-      if (validStatuses.includes(member.status)) continue;
-      if (member.status === 'restricted' && member.is_member !== false) continue;
-      allJoined = false;
-      break;
-    } catch (chkErr) {
-      if (isChannelInaccessibleError(chkErr)) {
-        continue;
-      }
-      allJoined = false;
-      break;
-    }
-  }
-
-  if (allJoined) {
-    // El usuario ya estaba unido a todos los canales. Marcarlo verificado y permitir hablar
-    await redisDb.setCache(`verified_user:${tenantKey}:${userId}`, true, 86400 * 30);
-    await db.verifyUser(userId).catch(() => {});
-    return true;
-  }
-
-  // NO está verificado Y NO está unido a los canales
-  return false;
+    const requirements=await resolveRequiredChats(ctx.api,await getChannelsToVerify(ctx),ctx.me?.id);
+    return (await verifyMembership(ctx.api,requirements,userId)).length===0;
+  } catch { return false; }
 }
 
 /**
- * Activa la auditoría y re-verificación masiva en un grupo.
+ * Compatibility with legacy panel routes. Group-wide restrictions cannot safely
+ * be attributed to onboarding. Never change the group's baseline from this path.
  */
-async function executeReverify(api, chatId, tenant = null, actorName = 'Administrador') {
-  // 1. Silenciar permisos por defecto del chat para miembros no verificados
-  const defaultRestrictedPerms = {
-    can_send_messages: false,
-    can_send_audios: false,
-    can_send_documents: false,
-    can_send_photos: false,
-    can_send_videos: false,
-    can_send_video_notes: false,
-    can_send_voice_notes: false,
-    can_send_polls: false,
-    can_send_other_messages: false,
-    can_add_web_page_previews: false,
-    can_change_info: false,
-    can_invite_users: false,
-    can_pin_messages: false,
-    can_manage_topics: false,
-  };
-
-  try {
-    await api.setChatPermissions(chatId, defaultRestrictedPerms);
-    console.log(`✓ [Reverify] Permisos por defecto restringidos (mute masivo) en chat ${chatId}`);
-  } catch (permErr) {
-    console.warn(`⟡ [Reverify] No se pudieron aplicar permisos globales en ${chatId}:`, permErr.message);
-  }
-
-  // 2. Desmutear individualmente a los que ya estén verificados para que no les afecte
-  const fullMemberPerms = {
-    can_send_messages: true,
-    can_send_audios: true,
-    can_send_documents: true,
-    can_send_photos: true,
-    can_send_videos: true,
-    can_send_video_notes: true,
-    can_send_voice_notes: true,
-    can_send_polls: true,
-    can_send_other_messages: true,
-    can_add_web_page_previews: true,
-    can_invite_users: true,
-  };
-
-  (async () => {
-    try {
-      const usersData = await db.getAllUsers(1, 500);
-      const verified = (usersData?.users || []).filter(u => u.verified || u.is_verified);
-      for (const u of verified) {
-        api.restrictChatMember(chatId, u.user_id, fullMemberPerms, { use_independent_chat_permissions: true }).catch(() => {});
-      }
-    } catch {}
-  })();
-
-  await db.setSetting(`reverify_active_${chatId}`, 'true');
-  await redisDb.setCache(`reverify_active:${chatId}`, true, 86400 * 365);
-
-  const folderLink = tenant?.groups_folder_link || config.GROUPS_FOLDER_LINK || 'https://t.me/addlist/PodUrc_gHJs2ZjNh';
-
-  let botUsername = tenant?.bot_username;
-  if (!botUsername) {
-    try {
-      const me = await api.getMe();
-      if (me && me.username) botUsername = me.username;
-    } catch {}
-  }
-  if (!botUsername) botUsername = 'ventas_libres_peru_Bot';
-
-  const { InlineKeyboard } = require('grammy');
-  const keyboard = new InlineKeyboard()
-    .text('✅ Verificar Mi Membresía', 'reverify_check')
-    .row()
-    .url('📢 Ver Canales Requeridos', `https://t.me/${botUsername}?start=canales`)
-    .url('📁 Unirme a Canales', folderLink);
-
-  let communityTitle = tenant?.community_name;
-  if (!communityTitle) {
-    try {
-      const chat = await api.getChat(chatId);
-      if (chat && chat.title) communityTitle = chat.title;
-    } catch {}
-  }
-  if (!communityTitle) communityTitle = 'Comunidad Oficial';
-
-  const bannerText =
-    `🔒 <b>AUDITORÍA DE MIEMBROS & VERIFICACIÓN OBLIGATORIA</b>\n` +
-    `═════════════════════════════════════\n\n` +
-    `▸ <b>Comunidad:</b> <b>${escapeHtml(communityTitle)}</b>\n` +
-    `▸ <b>Estado:</b> ⊱ <code>FILTRO ACTIVO & SILENCIO PREVENTIVO</code> ⊰\n\n` +
-    `▪ Para garantizar la seguridad del grupo, todo miembro que aún no esté verificado o unido a los canales oficiales debe verificar su cuenta.\n` +
-    `▪ <i>Los miembros que ya estén verificados y unidos pueden continuar conversando con normalidad.</i>\n\n` +
-    `👇 <b>Si no estás verificado, presiona el botón abajo para activar tu permiso:</b>`;
-
-  try {
-    const bannerMsg = await api.sendMessage(chatId, bannerText, {
-      parse_mode: 'HTML',
-      reply_markup: keyboard,
-    });
-    if (bannerMsg?.message_id) {
-      await api.pinChatMessage(chatId, bannerMsg.message_id).catch(() => {});
-      await db.setSetting(`reverify_banner_${chatId}`, String(bannerMsg.message_id));
-    }
-  } catch (err) {
-    console.warn(`⟡ No se pudo fijar banner de re-verificación en ${chatId}:`, err.message);
-  }
-
-  return true;
+async function executeReverify() {
+  throw new Error('La re-verificación masiva fue retirada. La membresía se comprueba al participar; usa /revisar_ingreso para una revisión individual autorizada.');
 }
-
-/**
- * Desactiva la auditoría de miembros antiguos en un grupo.
- */
-async function executeUnreverify(api, chatId, tenant = null) {
-  // Restablecer permisos normales del grupo
-  const defaultOpenPerms = {
-    can_send_messages: true,
-    can_send_audios: true,
-    can_send_documents: true,
-    can_send_photos: true,
-    can_send_videos: true,
-    can_send_video_notes: true,
-    can_send_voice_notes: true,
-    can_send_polls: true,
-    can_send_other_messages: true,
-    can_add_web_page_previews: true,
-    can_change_info: false,
-    can_invite_users: true,
-    can_pin_messages: false,
-    can_manage_topics: false,
-  };
-
-  try {
-    await api.setChatPermissions(chatId, defaultOpenPerms);
-    console.log(`✓ [Unreverify] Permisos por defecto restablecidos en chat ${chatId}`);
-  } catch (permErr) {
-    console.warn(`⟡ [Unreverify] Error restableciendo permisos en ${chatId}:`, permErr.message);
-  }
-
-  await db.setSetting(`reverify_active_${chatId}`, 'false');
-  await redisDb.clearCache(`reverify_active:${chatId}`);
-
-  try {
-    const bannerId = await db.getSetting(`reverify_banner_${chatId}`);
-    if (bannerId) {
-      await api.unpinChatMessage(chatId, Number(bannerId)).catch(() => {});
-      await db.setSetting(`reverify_banner_${chatId}`, '');
-    }
-  } catch {}
-
-  try {
-    await api.sendMessage(
-      chatId,
-      `🔓 <b>FILTRO DE AUDITORÍA DESACTIVADO</b>\n` +
-      `═════════════════════════════════════\n\n` +
-      `✓ La auditoría de miembros antiguos ha sido desactivada por el Staff. Todos los miembros pueden hablar normalmente.`,
-      { parse_mode: 'HTML' }
-    );
-  } catch {}
-
-  return true;
+async function executeUnreverify() {
+  throw new Error('No se modificaron los permisos globales: revisa los permisos del grupo y las sanciones individualmente desde Telegram.');
 }
 
 module.exports = {
@@ -1119,69 +839,33 @@ module.exports = {
 
 async function sendRequiredChannelsDM(ctx, targetUserId = null) {
   const userId = targetUserId || ctx.from?.id;
+  // A verification prompt belongs to the person who requested it.
+  if (!userId || Number(userId) !== Number(ctx.from?.id)) return;
   const channels = await getChannelsToVerify(ctx);
-  if (!channels || channels.length === 0) {
-    const emptyMsg = '✅ No hay canales obligatorios registrados para esta comunidad.';
-    if (ctx.chat?.type === 'private') {
-      return ctx.reply(emptyMsg, { parse_mode: 'HTML' });
+  let required = null;
+  try {
+    if (Array.isArray(channels) && channels.length) {
+      required = await resolveRequiredChats(ctx.api, channels, ctx.me?.id);
     }
-    return;
-  }
-
+  } catch {}
   const { InlineKeyboard } = require('grammy');
   const kb = new InlineKeyboard();
-
-  let channelListText = '';
-  for (let i = 0; i < channels.length; i++) {
-    const rawCh = channels[i];
-    let title = `Canal Oficial #${i + 1}`;
-    let url = null;
-
-    const chStr = String(rawCh).trim();
-    if (chStr.includes('3My6QWWVjMw2Mzc8') || chStr === '-1002561445231' || chStr.toUpperCase().includes('MADRE')) {
-      title = 'MADRE DE LAS VENTAS TV2';
-      url = 'https://t.me/+3My6QWWVjMw2Mzc8';
-    } else if (chStr === '-1002623471175') {
-      title = 'KEVIN ARMY 🦆';
-      url = 'https://t.me/+D5T9V4G3T-A2YzZh';
-    } else if (chStr.startsWith('@')) {
-      const handle = chStr.replace(/^@/, '');
-      title = `@${handle}`;
-      url = `https://t.me/${handle}`;
-    } else if (chStr.startsWith('http')) {
-      url = chStr;
-    }
-
-    if (chStr.includes('drockzerisback')) {
-      title = '𝘿𝙍𝙊𝘾𝙆𝙕𝙀𝙍 𝙎𝙏𝙊𝙍𝙀';
-      url = 'https://t.me/drockzerisback';
-    }
-
-    if (url) {
-      kb.url(`📢 ${title}`, url).row();
-      channelListText += `▪ <b><a href="${url}">${escapeHtml(title)}</a></b>\n`;
-    } else {
-      channelListText += `▪ <b>${escapeHtml(title)}</b>\n`;
-    }
+  const folder = groupFolderLink(ctx);
+  if (folder) kb.url('📁 𝗖𝗔𝗥𝗣𝗘𝗧𝗔 𝗗𝗘 𝗚𝗥𝗨𝗣𝗢𝗦', folder).row();
+  for (const chat of required || []) {
+    if (chat.url) kb.url(String(chat.title).slice(0, 55), chat.url).row();
   }
-
-  kb.text('🛡️ Comprobar y Verificarme', 'reverify_check');
-
-  const folderLink = ctx.tenant?.groups_folder_link || config.GROUPS_FOLDER_LINK || 'https://t.me/addlist/PodUrc_gHJs2ZjNh';
-  kb.row().url('📁 Abrir Carpeta Oficial de Canales', folderLink);
-
-  const msgText =
-    `📢 <b>CANALES OFICIALES OBLIGATORIOS</b>\n` +
-    `══════════════════════════════\n\n` +
-    `Para habilitar tu permiso de escritura, debes unirte a cada uno de nuestros canales:\n\n` +
-    channelListText +
-    `\n<i>Una vez unido a todos, presiona el botón de abajo para activar tu cuenta.</i>`;
-
-  if (ctx.chat?.type === 'private') {
-    return ctx.reply(msgText, { parse_mode: 'HTML', reply_markup: kb, disable_web_page_preview: true });
-  } else {
-    return ctx.api.sendMessage(userId, msgText, { parse_mode: 'HTML', reply_markup: kb, disable_web_page_preview: true });
-  }
+  kb.text('✓ 𝗬𝗔 𝗠𝗘 𝗨𝗡𝗜́', 'reverify_check').success();
+  const text = [
+    '✦ <b>𝗖𝗢𝗠𝗨𝗡𝗜𝗗𝗔𝗗𝗘𝗦 𝗥𝗘𝗤𝗨𝗘𝗥𝗜𝗗𝗔𝗦</b>',
+    '',
+    ...(required ? required.map((chat,i) => `${i+1}. ${escapeHtml(chat.title)}`) :
+      ['La lista no está disponible ahora. Abre la carpeta oficial si aparece y consulta al equipo del grupo.']),
+    '',
+    'Vuelve al aviso de ingreso de tu grupo para confirmar la membresía.',
+  ].join('\n');
+  if (ctx.chat?.type === 'private') return ctx.reply(text,{parse_mode:'HTML',reply_markup:kb});
+  return ctx.api.sendMessage(userId,text,{parse_mode:'HTML',reply_markup:kb}).catch(()=>{});
 }
 
   // ── Callback: Ver Canales Requeridos ──

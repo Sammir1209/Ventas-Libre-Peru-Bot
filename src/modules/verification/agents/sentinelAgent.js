@@ -56,41 +56,6 @@ class SentinelAgent {
   }
 
   /**
-   * Aplica silenciamiento preventivo inmediato al nuevo miembro en el chat.
-   */
-  static async applyPreventiveMute(api, chatId, userId) {
-    try {
-      await api.restrictChatMember(
-        chatId,
-        userId,
-        {
-          can_send_messages: false,
-          can_send_audios: false,
-          can_send_documents: false,
-          can_send_photos: false,
-          can_send_videos: false,
-          can_send_video_notes: false,
-          can_send_voice_notes: false,
-          can_send_polls: false,
-          can_send_other_messages: false,
-          can_add_web_page_previews: false,
-          can_invite_users: false,
-          can_change_info: false,
-          can_pin_messages: false,
-          can_manage_topics: false,
-        },
-        {
-          use_independent_chat_permissions: true,
-        }
-      );
-      return true;
-    } catch (err) {
-      console.warn(`⟡ [SentinelAgent] Aviso al aplicar mute preventivo a ${userId} en ${chatId}:`, err.message);
-      return false;
-    }
-  }
-
-  /**
    * Expulsa y bloquea permanentemente a un estafador fichado.
    */
   static async banScammer(api, chatId, userId, reason = 'Fichado en Lista Negra Global') {

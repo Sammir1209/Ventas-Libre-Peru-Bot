@@ -5,7 +5,11 @@ const { heading, sectionTitle, buttonLabel, DECORATION } = require('../../../uti
 function displayName(user) {
   return escapeHtml(user?.first_name || user?.username || 'nuevo miembro');
 }
+function validFolderLink(url) {
+  return typeof url === 'string' && /^https:\/\/t\.me\/addlist\/[A-Za-z0-9_-]+\/?$/.test(url) ? url : null;
+}
 class UIAgent {
+  static validFolderLink(url) { return validFolderLink(url); }
   static renderWelcomeMessage(user, communityName = 'Ventas Libres Perú', chats = null) {
     const list = Array.isArray(chats) ? chats : null;
     return [
@@ -23,8 +27,10 @@ class UIAgent {
       '<i>La comprobación se hará únicamente sobre las comunidades configuradas por la administración.</i>',
     ].join('\n');
   }
-  static renderWelcomeKeyboard(userId, chats = null) {
+  static renderWelcomeKeyboard(userId, chats = null, folderLink = null) {
     const kb = new InlineKeyboard();
+    const folder = validFolderLink(folderLink);
+    if (folder) kb.url(buttonLabel('📁 Carpeta de grupos', { decoration: DECORATION.sansBold }), folder).row();
     for (const chat of Array.isArray(chats) ? chats : []) {
       if (chat.url) kb.url(String(chat.title).slice(0, 55), chat.url).row();
     }
