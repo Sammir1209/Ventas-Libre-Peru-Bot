@@ -13,6 +13,7 @@ memoria de la página y se pierden al recargar.
 - Reportes privados: casos ficticios de categorías generales con filtro por estado; no nombres, envío, publicación ni sanciones.
 - Mediaciones: solo métricas agregadas ficticias de orientación/revisión/cierre, sin fondos, transacciones, casos individuales ni acciones. Cualquier uso real lícito requeriría revisión humana.
 - Moderación: escenario ficticio individual con opciones conceptuales de advertencia, revisión humana o restablecimiento, motivo general, vista previa y confirmar/cancelar. Solo cambia una etiqueta en memoria, sin destinatario ni sanciones.
+- Anuncios: compositor de texto plano o imagen local-únicamente (PNG/JPG/WebP, 5 MB y 4096 px), título, cuerpo o pie de imagen, vista previa y confirmar/cancelar; un único grupo ficticio, sin publicar ni programar nada. /anuncio y /anc son propuestas futuras, aún no activas.
 - Asistente IA: habilitación, tono, alcance fijo al invocar y respuesta preescrita; sin modelo, claves, conversaciones o perfiles.
 - Protección: presentación de controles y umbrales mock; no moderación.
 - Ajustes: indicadores y controles manuales mock de verificación, bienvenida, reglas, despedida y horario silencioso.
@@ -21,8 +22,8 @@ memoria de la página y se pierden al recargar.
 - Auditoría: historial sintético, sin identificación personal.
 - Comandos: guía segura de ayuda, reglas, verificación, configuración e
   identidad; no ejecuta órdenes.
-- Móvil: cinco destinos más «Más» (Moderación, IA, Configuración, Estado, Reportes, Mediaciones, Auditoría y Comandos). Escritorio:
-  sidebar agrupado con once vistas.
+- Móvil: cinco destinos más «Más» (Moderación, Anuncios, IA, Configuración, Estado, Reportes, Mediaciones, Auditoría y Comandos). Escritorio:
+  sidebar agrupado con doce vistas.
 
 ## Ejecutar / compilar
 

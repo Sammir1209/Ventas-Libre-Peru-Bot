@@ -54,6 +54,7 @@ class StaffApp(unittest.TestCase):
         calls = []
         config = dict(CONFIG)
         nonce = 'fixture-nonce-1'
+        pending_announcements = {}
         # All requests other than local static files and mocked API are aborted.
         def route_all(route):
             nonlocal nonce
@@ -86,6 +87,19 @@ class StaffApp(unittest.TestCase):
                     config.update(body['settings'])
                     nonce = 'fixture-nonce-2'
                     payload = {'ok': True, 'settings': config, 'writeNonce': nonce, 'expiresIn': 297}
+                elif path == 'announcement/preview':
+                    assert set(body) == {'groupId', 'title', 'body'}
+                    group = GROUP_A if body['groupId'] == GROUP_A['id'] else GROUP_B
+                    assert body['groupId'] == group['id']
+                    ann_nonce = 'fixture-ann-preview-' + str(len(calls))
+                    pending_announcements[ann_nonce] = group['id']
+                    payload = {'ok': True, 'group': group,
+                               'preview': {'title': body['title'], 'body': body['body']},
+                               'confirmNonce': ann_nonce, 'expiresIn': 60}
+                elif path in ('announcement/confirm', 'announcement/cancel'):
+                    assert set(body) == {'groupId', 'confirmNonce'}
+                    assert pending_announcements.pop(body['confirmNonce'], None) == body['groupId']
+                    payload = {'ok': True, 'state': 'published' if path.endswith('/confirm') else 'cancelled'}
                 else:
                     raise AssertionError('Unexpected API')
                 return route.fulfill(status=200, json=payload)
@@ -217,6 +231,196 @@ class StaffApp(unittest.TestCase):
         self.assertEqual(sum(c[0] == 'settings' for c in calls), 1)
         self.assertEqual(sum(c[0] == 'group' for c in calls), 1)
         self.assertEqual(errors, [])
+
+
+    def fill_announcement(self, page, title='Comunicado de prueba', body='Respeta las normas de convivencia.'):
+        page.fill('#announcement-title', title)
+        page.fill('#announcement-body', body)
+
+    def open_announcement_preview(self, page):
+        self.fill_announcement(page)
+        expect(page.locator('#announcement-preview')).to_be_enabled()
+        page.click('#announcement-preview')
+        expect(page.locator('#announcement-dialog')).to_be_visible()
+
+    def test_announcement_uses_server_preview_single_group_and_one_confirmation(self):
+        def handler(path, body, calls):
+            if path == 'announcement/preview':
+                return (200, {'ok': True, 'group': GROUP_A,
+                              'preview': {'title': 'Título validado', 'body': 'Versión literal del servidor.'},
+                              'confirmNonce': 'server-confirm-fixture', 'expiresIn': 60})
+            if path == 'announcement/confirm':
+                self.assertEqual(body, {'groupId': GROUP_A['id'], 'confirmNonce': 'server-confirm-fixture'})
+                return (200, {'ok': True, 'state': 'published'})
+        page, calls, errors = self.make_page(route_handler=handler)
+        self.select_group(page)
+        self.assertEqual(page.locator('#announcement-target').inner_text(), GROUP_A['title'])
+        self.assertEqual(page.locator('#announcements select, #announcements input[type=file]').count(), 0)
+        self.open_announcement_preview(page)
+        self.assertEqual(page.locator('#announcement-review-group').inner_text(), GROUP_A['title'])
+        self.assertEqual(page.locator('.announcement-post-header').inner_text(), '📣 ANUNCIO')
+        self.assertEqual(page.locator('#announcement-review-text-title').inner_text(), 'Título validado')
+        self.assertEqual(page.locator('#announcement-review-text-body').inner_text(), 'Versión literal del servidor.')
+        self.assertEqual([c[0] for c in calls], ['groups', 'group', 'announcement/preview'])
+        self.assertEqual(calls[-1][1], {'groupId': GROUP_A['id'], 'title': 'Comunicado de prueba',
+                                       'body': 'Respeta las normas de convivencia.'})
+        self.assertTrue(page.locator('#group-select').is_disabled())
+        self.assertTrue(page.locator('#save').is_disabled())
+        self.assertNotIn('server-confirm-fixture', page.content())
+        # Two clicks in the same turn cannot produce two confirm requests.
+        page.evaluate("""() => { const el = document.getElementById('announcement-confirm'); el.click(); el.click(); }""")
+        expect(page.locator('#announcement-status')).to_contain_text('Anuncio publicado en el grupo indicado')
+        self.assertTrue(page.locator('#announcement-dialog').is_hidden())
+        self.assertEqual(page.locator('#announcement-title').input_value(), '')
+        self.assertEqual(page.locator('#announcement-body').input_value(), '')
+        self.assertEqual(sum(c[0] == 'announcement/confirm' for c in calls), 1)
+        self.assertEqual(page.evaluate('localStorage.length + sessionStorage.length'), 0)
+        self.assertEqual(errors, [])
+
+    def test_announcement_cancel_and_group_change_discard(self):
+        page, calls, errors = self.make_page(width=390, height=844)
+        self.select_group(page)
+        self.open_announcement_preview(page)
+        page.click('#announcement-cancel')
+        expect(page.locator('#announcement-status')).to_contain_text('Vista previa cancelada')
+        self.assertEqual(sum(c[0] == 'announcement/cancel' for c in calls), 1)
+        self.assertEqual(sum(c[0] == 'announcement/confirm' for c in calls), 0)
+        self.assertEqual(page.locator('#announcement-title').input_value(), 'Comunicado de prueba')
+        page.select_option('#group-select', GROUP_B['id'])
+        expect(page.locator('#switch-dialog')).to_be_visible()
+        page.click('#confirm-switch')
+        expect(page.locator('#announcement-target')).to_have_text(GROUP_B['title'])
+        self.assertEqual(page.locator('#announcement-title').input_value(), '')
+        self.assertEqual(page.locator('#announcement-body').input_value(), '')
+        self.assertEqual(errors, [])
+
+    def test_announcement_blocks_non_plain_text_and_media(self):
+        page, calls, errors = self.make_page()
+        self.select_group(page)
+        for body in ['Visita https://example.invalid', 'Hola @todos', 'Clave: ejemplo', '<b>Texto</b>', '#masivo']:
+            self.fill_announcement(page, body=body)
+            self.assertTrue(page.locator('#announcement-preview').is_disabled())
+        self.assertEqual(sum(c[0].startswith('announcement/') for c in calls), 0)
+        self.assertEqual(page.locator('#announcements input[type=file]').count(), 0)
+        self.assertEqual(errors, [])
+
+    def test_announcement_preview_mismatched_group_never_confirms(self):
+        def handler(path, body, calls):
+            if path == 'announcement/preview':
+                return (200, {'ok': True, 'group': GROUP_B, 'preview': {'title': 'Ejemplo', 'body': 'Aviso de prueba'},
+                              'confirmNonce': 'wrong-group-fixture', 'expiresIn': 60})
+        page, calls, errors = self.make_page(route_handler=handler)
+        self.select_group(page)
+        self.fill_announcement(page)
+        page.click('#announcement-preview')
+        expect(page.locator('#announcement-status')).to_contain_text('No se pudo obtener una vista previa segura')
+        expect(page.locator('#announcement-dialog')).to_be_hidden()
+        self.assertEqual(sum(c[0] == 'announcement/confirm' for c in calls), 0)
+        self.assertEqual(errors, [])
+
+    def test_announcement_expiry_discards_preview_without_send(self):
+        def handler(path, body, calls):
+            if path == 'announcement/preview':
+                return (200, {'ok': True, 'group': GROUP_A, 'preview': {'title': body['title'], 'body': body['body']},
+                              'confirmNonce': 'short-preview-fixture', 'expiresIn': 1})
+        page, calls, errors = self.make_page(route_handler=handler)
+        self.select_group(page)
+        self.open_announcement_preview(page)
+        expect(page.locator('#announcement-dialog')).to_be_hidden(timeout=3500)
+        expect(page.locator('#announcement-status')).to_contain_text('vista previa venció')
+        self.assertEqual(sum(c[0] == 'announcement/confirm' for c in calls), 0)
+        self.assertEqual(errors, [])
+
+    def test_announcement_permission_denied_does_not_disable_other_settings(self):
+        page, calls, errors = self.make_page(route_handler=lambda path, body, c:
+            (403, {'ok': False, 'error': 'internal fixture'}) if path == 'announcement/preview' else None)
+        self.select_group(page)
+        self.fill_announcement(page)
+        page.click('#announcement-preview')
+        expect(page.locator('#announcement-status')).to_contain_text('No tienes autorización vigente')
+        self.assertTrue(page.locator('#announcement-title').is_disabled())
+        self.assertTrue(page.locator('#announcement-preview').is_disabled())
+        self.assertTrue(page.locator('#rules-text').is_enabled())
+        self.assertTrue(page.locator('#announcement-dialog').is_hidden())
+        self.assertNotIn('internal fixture', page.content())
+        self.assertEqual(sum(c[0] == 'announcement/confirm' for c in calls), 0)
+        self.assertEqual(errors, [])
+
+    def test_announcement_conflict_rate_limit_and_expired_session_never_retry(self):
+        for status, code, message in [
+            (409, 'STALE', 'vista previa venció'),
+            (429, 'COOLDOWN', 'limitada temporalmente'),
+            (401, 'EXPIRED', 'Sesión vencida'),
+        ]:
+            with self.subTest(status=status):
+                page, calls, errors = self.make_page(route_handler=lambda path, body, c:
+                    (status, {'ok': False, 'code': code, 'error': 'internal fixture'}) if path == 'announcement/confirm' else None)
+                self.select_group(page)
+                self.open_announcement_preview(page)
+                page.click('#announcement-confirm')
+                if status == 401:
+                    expect(page.locator('#access-title')).to_have_text(message)
+                    self.assertTrue(page.locator('#workspace').is_hidden())
+                    self.assertEqual(page.locator('#announcement-body').input_value(), '')
+                else:
+                    expect(page.locator('#announcement-status')).to_contain_text(message)
+                expect(page.locator('#announcement-dialog')).to_be_hidden()
+                self.assertEqual(sum(c[0] == 'announcement/confirm' for c in calls), 1)
+                self.assertEqual(sum(c[0] == 'announcement/preview' for c in calls), 1)
+                self.assertNotIn('internal fixture', page.content())
+                self.assertEqual(errors, [])
+
+    def test_announcement_uncertain_blocks_redraft_until_manual_check(self):
+        page, calls, errors = self.make_page(route_handler=lambda path, body, c:
+            (503, {'ok': False, 'code': 'UNCERTAIN', 'error': 'internal fixture'}) if path == 'announcement/confirm' else None)
+        self.select_group(page)
+        self.open_announcement_preview(page)
+        page.click('#announcement-confirm')
+        expect(page.locator('#announcement-status')).to_contain_text('podría haberse publicado')
+        self.assertEqual(page.locator('#announcement-body').input_value(), '')
+        self.assertTrue(page.locator('#announcement-title').is_disabled())
+        self.assertTrue(page.locator('#announcement-checked').is_visible())
+        page.select_option('#group-select', GROUP_B['id'])
+        expect(page.locator('#announcement-target')).to_have_text(GROUP_B['title'])
+        self.assertTrue(page.locator('#announcement-title').is_enabled())
+        page.select_option('#group-select', GROUP_A['id'])
+        expect(page.locator('#announcement-status')).to_contain_text('podría haberse publicado')
+        self.assertTrue(page.locator('#announcement-title').is_disabled())
+        page.click('#announcement-checked')
+        expect(page.locator('#announcement-status')).to_contain_text('Comprobación reconocida')
+        self.assertTrue(page.locator('#announcement-title').is_enabled())
+        self.assertTrue(page.locator('#announcement-preview').is_disabled())
+        self.assertEqual(sum(c[0] == 'announcement/confirm' for c in calls), 1)
+        self.assertEqual(sum(c[0] == 'announcement/preview' for c in calls), 1)
+        self.assertNotIn('internal fixture', page.content())
+        self.assertEqual(errors, [])
+
+    def test_announcement_mobile_preview_and_navigation_no_overflow(self):
+        for width in (320, 390, 1280):
+            with self.subTest(width=width):
+                page, calls, errors = self.make_page(width=width, height=844)
+                self.select_group(page)
+                nav = '.mobile-nav' if width < 760 else '#desktop-nav'
+                page.locator(nav + ' a[data-section=announcements]').click()
+                self.assertTrue(page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'))
+                shot_dir = os.environ.get('ANNOUNCEMENT_SCREENSHOTS')
+                if shot_dir:
+                    Path(shot_dir).mkdir(parents=True, exist_ok=True)
+                    page.wait_for_timeout(350)
+                    page.screenshot(path=str(Path(shot_dir) / f'announcement-viewport-{width}.png'))
+                self.open_announcement_preview(page)
+                self.assertTrue(page.locator('#announcement-dialog').evaluate('(el)=>el.scrollWidth<=el.clientWidth+1'))
+                self.assertTrue(page.locator('#announcement-confirm').is_enabled())
+                shot_dir = os.environ.get('ANNOUNCEMENT_SCREENSHOTS')
+                if shot_dir:
+                    Path(shot_dir).mkdir(parents=True, exist_ok=True)
+                    page.screenshot(path=str(Path(shot_dir) / f'announcement-confirm-{width}.png'))
+                page.click('#announcement-cancel')
+                expect(page.locator('#announcement-dialog')).to_be_hidden()
+                if shot_dir:
+                    page.locator('#announcements').screenshot(path=str(Path(shot_dir) / f'announcement-panel-{width}.png'))
+                self.assertEqual(sum(c[0] == 'announcement/confirm' for c in calls), 0)
+                self.assertEqual(errors, [])
 
 
 if __name__ == '__main__':

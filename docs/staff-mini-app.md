@@ -9,3 +9,5 @@
 - No se habilita el modo nocturno, la moderación individual, los cambios de derechos, ni cualquier otro endpoint de administración en esta Mini App.
 
 El detalle autenticado puede incluir exclusivamente indicadores booleanos de presencia de configuración Gemini/Groq. No son comprobaciones del funcionamiento, no activan asistentes y no se consultan claves, proveedores, modelos ni conversaciones. `available` es siempre falso.
+
+La Mini App también expone un flujo separado de anuncios de un solo grupo, exclusivamente texto, con vista previa sin envío y confirmación/cancelación de un solo uso. Consulta `docs/anuncios-un-grupo.md` para contrato, caducidad, límites y casos ambiguos. No existen destinatarios alternativos, envío masivo, medios o programación en estos endpoints.

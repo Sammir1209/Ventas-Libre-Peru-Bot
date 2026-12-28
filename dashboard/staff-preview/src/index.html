@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#131415">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'">
   <title>VLP Staff · Prototipo Mini App</title>
   <link rel="stylesheet" href="styles.css">
   <script src="app.js" defer></script>
@@ -59,6 +59,13 @@
     <div class="mod-summary"><div><small>Acción conceptual</small><strong id="mod-dialog-action"></strong></div><div><small>Motivo de ejemplo</small><strong id="mod-dialog-reason"></strong></div></div>
     <div class="dialog-note"><span data-icon="lock"></span><span>Confirmar registrará el resultado solo en la maqueta. No enviará mensajes ni modificará Telegram.</span></div>
     <div class="button-row"><button class="secondary-button" data-close-moderation>Cancelar</button><button class="primary-button" id="moderation-confirm">Registrar simulación</button></div>
+  </dialog>
+  <dialog id="announcement-dialog" aria-labelledby="announcement-dialog-heading">
+    <div class="dialog-head"><div><p class="eyebrow">ANUNCIO · CONFIRMACIÓN DEMO</p><h2 id="announcement-dialog-heading">Revisar anuncio</h2></div><button class="icon-button" data-close-announcement aria-label="Cancelar revisión" data-icon="x"></button></div>
+    <p class="subtle">Destino único: Comunidad de ejemplo. No se enviará nada.</p>
+    <article class="announcement-bubble announcement-dialog-bubble"><div class="announcement-sender"><span class="avatar" data-icon="shield"></span><div><strong>VLP Staff</strong><small>Vista previa · Demo</small></div></div><img class="announcement-image" id="announcement-dialog-image" alt="Imagen local de ejemplo" hidden><h3 id="announcement-dialog-title-text"></h3><p id="announcement-dialog-body"></p></article>
+    <div class="dialog-note command-note"><span data-icon="lock"></span><span>Confirmar solo registra una simulación en esta pantalla. No publica, envía ni programa mensajes.</span></div>
+    <div class="button-row"><button class="secondary-button" data-close-announcement>Cancelar</button><button class="primary-button" id="announcement-confirm">Confirmar simulación</button></div>
   </dialog>
 </body>
 </html>

@@ -26,7 +26,7 @@ async function main(){
     headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu']
   }); } catch(error) { await new Promise(resolve=>server.close(resolve)); throw error; }
   const requests=[],external=[],errors=[],violations=[];
-  let count=0;
+  let count=0,syntheticImage=null;
   const context=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:'reduce'});
   const page=await context.newPage();
   page.on('request',r=>requests.push(r.url()));
@@ -158,6 +158,69 @@ async function main(){
       assert.equal(await page.locator('#screen input[type=password],#screen textarea,#screen input[type=text]').count(),0);
       await screenshot(page,'14-ia-mobile.png');await screenshot(page,'14b-ia-mobile-full.png',true);await wideEnough();
     });
+    await check('announcement text composer uses one fake group, validates and confirms only mock',async()=>{
+      await more('Anuncios');await page.getByRole('heading',{name:'Anuncios',exact:true}).waitFor();
+      const title=page.locator('#announcement-title'),body=page.locator('#announcement-body');
+      assert.equal(await page.getByRole('combobox',{name:'Destino'}).isDisabled(),true);
+      assert.equal(await page.getByRole('combobox',{name:'Destino'}).locator('option').count(),1);
+      await title.fill('Comunicado de prueba');await body.fill('Hola <b>comunidad</b> @everyone');
+      assert.equal(await page.locator('#announcement-preview-body b').count(),0);
+      assert.match(await page.locator('#announcement-preview-body').innerText(),/<b>comunidad<\/b>/);
+      await page.getByRole('button',{name:'Revisar anuncio',exact:true}).click();
+      assert.match(await page.locator('#announcement-error').innerText(),/etiquetas masivas/);
+      await body.fill('Mensaje ficticio para un único grupo.');
+      await page.getByRole('button',{name:'Revisar anuncio',exact:true}).click();
+      let modal=page.getByRole('dialog',{name:'Revisar anuncio'});
+      await modal.waitFor();assert.match(await modal.innerText(),/Comunidad de ejemplo/);
+      assert.match(await modal.innerText(),/Mensaje ficticio para un único grupo/);
+      await modal.getByRole('button',{name:'Cancelar',exact:true}).click();
+      assert.match(await page.locator('#announcement-result').innerText(),/Sin simulación registrada/);
+      await page.getByRole('button',{name:'Revisar anuncio',exact:true}).click();
+      await modal.getByRole('button',{name:'Confirmar simulación'}).click();
+      assert.match(await page.locator('#announcement-result').innerText(),/No publicado/);
+      assert.match(await page.getByRole('status').innerText(),/No se envió ni publicó/);
+      await screenshot(page,'17-anuncio-texto-mobile.png');await screenshot(page,'17b-anuncio-texto-mobile-full.png',true);await wideEnough();
+    });
+    await check('announcement image validation, local preview and simulated confirmation',async()=>{
+      await page.locator('[name=announcementMode][value=image]').check();
+      await page.getByRole('button',{name:'Revisar anuncio',exact:true}).click();
+      assert.match(await page.locator('#announcement-error').innerText(),/Selecciona y valida/);
+      const file=page.locator('#announcement-file');
+      await file.setInputFiles({name:'invalid.txt',mimeType:'text/plain',buffer:Buffer.from('not an image')});
+      await page.waitForFunction(()=>document.querySelector('#announcement-error')?.textContent.includes('PNG, JPG o WebP'));
+      await file.setInputFiles({name:'large.png',mimeType:'image/png',buffer:Buffer.alloc(5*1024*1024+1)});
+      await page.waitForFunction(()=>document.querySelector('#announcement-error')?.textContent.includes('5 MB'));
+      await file.setInputFiles({name:'fake.png',mimeType:'image/png',buffer:Buffer.from('fake signature')});
+      await page.waitForFunction(()=>document.querySelector('#announcement-error')?.textContent.includes('No se pudo leer'));
+      const dataUrl=await page.evaluate(()=>{
+        const canvas=document.createElement('canvas');canvas.width=640;canvas.height=360;
+        const ctx=canvas.getContext('2d');const gradient=ctx.createLinearGradient(0,0,640,360);gradient.addColorStop(0,'#30201a');gradient.addColorStop(1,'#b5612b');ctx.fillStyle=gradient;ctx.fillRect(0,0,640,360);
+        ctx.strokeStyle='#ffbd76';ctx.lineWidth=3;ctx.strokeRect(18,18,604,324);
+        ctx.fillStyle='#ffbd76';ctx.font='700 25px sans-serif';ctx.fillText('VLP  •  DEMO',46,80);
+        ctx.fillStyle='#fff4e7';ctx.font='700 46px sans-serif';ctx.fillText('Un espacio',46,170);ctx.fillText('para todos',46,225);
+        ctx.fillStyle='#f5d1b1';ctx.font='20px sans-serif';ctx.fillText('Imagen ficticia de ejemplo',48,298);
+        return canvas.toDataURL('image/png');
+      });
+      const valid={name:'anuncio-demo.png',mimeType:'image/png',buffer:Buffer.from(dataUrl.split(',')[1],'base64')};syntheticImage=valid;
+      await file.setInputFiles(valid);
+      await page.waitForFunction(()=>{const img=document.querySelector('#announcement-preview-image');return img&&!img.hidden&&img.complete&&img.naturalWidth===640});
+      assert.match(await page.locator('#announcement-preview-image').getAttribute('src'),/^blob:/);
+      await page.locator('#announcement-caption').fill('Imagen local de ejemplo. No se publica.');
+      assert.match(await page.locator('#announcement-preview-body').innerText(),/Imagen local/);
+      await screenshot(page,'18-anuncio-imagen-mobile.png');await screenshot(page,'18b-anuncio-imagen-mobile-full.png',true);
+      await page.getByRole('button',{name:'Revisar anuncio',exact:true}).click();
+      const modal=page.getByRole('dialog',{name:'Revisar anuncio'});await modal.waitFor();
+      assert.equal(await modal.locator('#announcement-dialog-image').isVisible(),true);
+      await screenshot(page,'19-anuncio-confirmacion-mobile.png');
+      await modal.getByRole('button',{name:'Confirmar simulación'}).click();
+      assert.match(await page.locator('#announcement-result').innerText(),/No publicado/);
+      await page.getByRole('button',{name:'Quitar imagen'}).click();
+      assert.equal(await page.locator('#announcement-preview-image').isVisible(),false);
+      assert.equal(await page.locator('#announcement-preview-image').getAttribute('src'),null);
+      await wideEnough();
+      await page.getByRole('button',{name:'Restablecer'}).click();
+      assert.equal(await page.locator('[name=announcementMode][value=text]').isChecked(),true);
+    });
     await check('state/monitoring and commands accessible from Más',async()=>{
       await more('Estado y monitoreo');
       await page.getByRole('heading',{name:'Estado y monitoreo'}).waitFor();
@@ -167,7 +230,7 @@ async function main(){
       await page.getByRole('heading',{name:'Comandos'}).waitFor();
       assert.match(await page.locator('#screen').innerText(),/Ningún comando se envía/);
       assert.match(await page.locator('#screen').innerText(),/\/rules/);
-      for(const command of ['/setrules','/bienvenida','/despedida','/paneladmin','/revisar_ingreso','/logo'])assert.ok((await page.locator('#screen').innerText()).includes(command));
+      for(const command of ['/setrules','/bienvenida','/despedida','/paneladmin','/revisar_ingreso','/logo','/anuncio','/anc'])assert.ok((await page.locator('#screen').innerText()).includes(command));
       await screenshot(page,'04-comandos-mobile.png');await screenshot(page,'04b-comandos-mobile-full.png',true);await wideEnough();
     });
     await check('audit filters only synthetic aggregate events',async()=>{
@@ -210,19 +273,21 @@ async function main(){
       assert.equal(await page.getByRole('button',{name:'Guardar en demo'}).isDisabled(),true);
       await more('Moderación');assert.equal(await page.getByRole('button',{name:'Previsualizar simulación'}).isDisabled(),true);
       await more('Asistente IA');assert.equal(await page.getByRole('switch',{name:'Asistente habilitado'}).isDisabled(),true);
+      await more('Anuncios');assert.equal(await page.locator('#announcement-title').isDisabled(),true);assert.equal(await page.locator('#announcement-file').isDisabled(),true);assert.equal(await page.getByRole('button',{name:'Revisar anuncio',exact:true}).isDisabled(),true);
       await more('Reportes privados');assert.equal(await page.locator('#report-list').count(),1);
       await role('viewer');assert.match(await page.locator('#screen').innerText(),/Vista restringida/);
       assert.equal(await page.locator('#report-list').count(),0);
       await more('Mediaciones');assert.match(await page.locator('#screen').innerText(),/Vista restringida/);
       await more('Moderación');assert.match(await page.locator('#screen').innerText(),/Vista restringida/);
       await more('Asistente IA');assert.match(await page.locator('#screen').innerText(),/Vista restringida/);
+      await more('Anuncios');assert.match(await page.locator('#screen').innerText(),/Vista restringida/);
       await go('Comunidad');assert.match(await page.locator('#screen').innerText(),/Vista restringida/);
       await go('Inicio');await role('admin');
       assert.match(await page.locator('#role-label').innerText(),/Admin demo/);
     });
     await check('320px smallest mobile: every page without horizontal overflow',async()=>{
       await page.setViewportSize({width:320,height:720});for(const name of ['Inicio','Comunidad','Protección','Ajustes','Más']){await go(name);await wideEnough()}
-      for(const name of ['Estado y monitoreo','Reportes privados','Mediaciones','Moderación','Asistente IA','Auditoría','Comandos']){await more(name);await wideEnough()}
+      for(const name of ['Estado y monitoreo','Reportes privados','Mediaciones','Moderación','Anuncios','Asistente IA','Auditoría','Comandos']){await more(name);await wideEnough()}
     });
     await check('keyboard focus, reduced motion and dialog semantics',async()=>{
       await page.setViewportSize({width:390,height:844});
@@ -240,7 +305,7 @@ async function main(){
       desktop.on('request',r=>requests.push(r.url()));desktop.on('pageerror',e=>errors.push(e.message));
       await desktop.route('**/*',route=>{if(!route.request().url().startsWith(base+'/')){external.push(route.request().url());return route.abort()}return route.continue()});
       await desktop.goto(base+'/');
-      assert.equal(await desktop.locator('#desktop-nav .nav-item').count(),11);
+      assert.equal(await desktop.locator('#desktop-nav .nav-item').count(),12);
       assert.equal(await desktop.locator('#mobile-nav').isVisible(),false);
       await wideEnough(desktop);await screenshot(desktop,'05-inicio-desktop.png',true);
       await desktop.locator('#desktop-nav').getByRole('button',{name:'Estado',exact:true}).focus();
@@ -250,6 +315,7 @@ async function main(){
       await desktop.locator('#desktop-nav').getByRole('button',{name:'Mediaciones',exact:true}).click();await wideEnough(desktop);await screenshot(desktop,'11-mediaciones-desktop.png',true);
       await desktop.locator('#desktop-nav').getByRole('button',{name:'Moderación',exact:true}).click();await wideEnough(desktop);await screenshot(desktop,'15-moderacion-desktop.png',true);
       await desktop.locator('#desktop-nav').getByRole('button',{name:'Asistente IA',exact:true}).click();await wideEnough(desktop);await screenshot(desktop,'16-ia-desktop.png',true);
+      await desktop.locator('#desktop-nav').getByRole('button',{name:'Anuncios',exact:true}).click();await wideEnough(desktop);await screenshot(desktop,'20-anuncios-desktop.png',true);
       await desktop.close();
     });
     await check('core palette foreground/background contrast at least 4.5:1',async()=>{
@@ -280,6 +346,14 @@ async function main(){
       await offline.locator('#mobile-nav').getByRole('button',{name:'Ajustes',exact:true}).click();
       await offline.getByRole('heading',{name:'Ajustes',exact:true}).waitFor();
       assert.equal(await offline.locator('[data-setting=welcome]').isVisible(),true);
+      await offline.locator('#mobile-nav').getByRole('button',{name:'Más',exact:true}).click();
+      await offline.locator('#screen').getByRole('button',{name:/Anuncios/}).click();
+      await offline.locator('[name=announcementMode][value=image]').check();
+      await offline.locator('#announcement-file').setInputFiles(syntheticImage);
+      await offline.waitForFunction(()=>{const img=document.querySelector('#announcement-preview-image');return img&&!img.hidden&&img.complete&&img.naturalWidth===640});
+      await offline.getByRole('button',{name:'Revisar anuncio',exact:true}).click();
+      await offline.getByRole('dialog',{name:'Revisar anuncio'}).getByRole('button',{name:'Confirmar simulación'}).click();
+      assert.match(await offline.locator('#announcement-result').innerText(),/No publicado/);
       assert.deepEqual(offlineErrors,[]);assert.deepEqual(external,[]);
       await wideEnough(offline);await offline.close();
     });

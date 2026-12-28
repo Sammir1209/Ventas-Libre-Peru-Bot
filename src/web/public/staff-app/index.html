@@ -25,6 +25,7 @@
       <a href="#overview" data-section="overview"><span aria-hidden="true">⌂</span> Inicio</a>
       <a href="#messages" data-section="messages"><span aria-hidden="true">▤</span> Bienvenida</a>
       <a href="#rules" data-section="rules"><span aria-hidden="true">☷</span> Reglas</a>
+      <a href="#announcements" data-section="announcements"><span aria-hidden="true">◈</span> Anuncios</a>
       <a href="#operations" data-section="operations"><span aria-hidden="true">⚙︎</span> Ajustes</a>
     </nav>
     <div class="sidebar-note"><div class="side-shield" aria-hidden="true">◇</div><div><strong>Acceso individual</strong><small>Identidad y grupo validados por el servidor de Telegram.</small></div></div>
@@ -42,7 +43,7 @@
     </header>
     <main id="main" tabindex="-1">
       <section class="intro">
-        <div><p class="eyebrow">PANEL DE ADMINISTRACIÓN</p><h1>Tu comunidad, <em>en orden.</em></h1><p>Gestiona sus mensajes y reglas desde Telegram.</p></div>
+        <div><p class="eyebrow">PANEL DE ADMINISTRACIÓN</p><h1>Tu comunidad, <em>en orden.</em></h1><p>Gestiona sus mensajes, reglas y anuncios desde Telegram.</p></div>
         <span class="real-pill">MODO REAL</span>
       </section>
       <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
@@ -85,6 +86,22 @@
               <div class="form-actions"><span id="change-state" role="status">Sin cambios pendientes</span><div><button id="discard" type="button" class="secondary-button" disabled>Descartar</button><button id="save" class="primary-button" type="submit" disabled>Guardar cambios</button></div></div>
             </section>
           </form>
+          <section id="announcements" class="card form-card announcement-card" aria-labelledby="announcements-title">
+            <div class="section-heading"><div><p class="eyebrow">COMUNICACIÓN DEL GRUPO</p><h2 id="announcements-title">Anuncios</h2><p class="muted">Redacta un aviso de texto y revisa la versión autorizada antes de publicar.</p></div><span class="tag">TEXTO</span></div>
+            <div class="announcement-layout">
+              <form id="announcement-form" class="announcement-form">
+                <label class="field" for="announcement-title"><span>Título del anuncio</span><input type="text" id="announcement-title" maxlength="70" autocomplete="off" placeholder="Ej. Novedades de la comunidad"><span class="counter" id="announcement-title-count">0 / 70</span></label>
+                <label class="field" for="announcement-body"><span>Mensaje</span><textarea id="announcement-body" maxlength="1800" rows="5" placeholder="Escribe el comunicado en texto plano"></textarea><small>Sin enlaces, menciones, etiquetas, credenciales ni datos privados. Para fotos, usa el comando /anc al responder a una imagen dentro del grupo.</small><span class="counter" id="announcement-body-count">0 / 1800</span></label>
+                <div class="form-actions announcement-actions"><div><button id="announcement-discard" type="button" class="secondary-button" disabled>Descartar</button><button id="announcement-preview" type="submit" class="primary-button" disabled>Revisar anuncio</button></div></div>
+              </form>
+              <aside class="announcement-side">
+                <div class="announcement-target"><span class="announcement-icon" aria-hidden="true">◈</span><div><small>DESTINO ÚNICO</small><strong id="announcement-target"></strong><p>Solo el grupo seleccionado y autorizado.</p></div><span class="badge enabled">Grupo actual</span></div>
+                <div class="announcement-steps"><h3>Publicación en tres pasos</h3><ol><li><span>1</span> Redactar el aviso</li><li><span>2</span> Revisar la vista previa del servidor</li><li><span>3</span> Confirmar publicación una sola vez</li></ol><p class="info-note">No se envían mensajes al generar la vista previa. Sin listas, mensajes privados, repetición ni programación.</p></div>
+              </aside>
+            </div>
+            <p id="announcement-status" class="notice announcement-status" role="status" aria-live="polite" hidden></p>
+            <button id="announcement-checked" type="button" class="secondary-button" hidden>Ya revisé el grupo en Telegram</button>
+          </section>
           <section id="operations" class="card form-card" aria-labelledby="operations-title">
             <div class="section-heading"><div><p class="eyebrow">ESTADO DE CONFIGURACIÓN</p><h2 id="operations-title">Ajustes operativos</h2></div><span class="tag muted-tag">SOLO LECTURA</span></div>
             <div class="status-list">
@@ -112,12 +129,21 @@
     <a href="#overview" data-section="overview"><span aria-hidden="true">⌂</span><span>Inicio</span></a>
     <a href="#messages" data-section="messages"><span aria-hidden="true">▤</span><span>Mensajes</span></a>
     <a href="#rules" data-section="rules"><span aria-hidden="true">☷</span><span>Reglas</span></a>
+    <a href="#announcements" data-section="announcements"><span aria-hidden="true">◈</span><span>Anuncios</span></a>
     <a href="#operations" data-section="operations"><span aria-hidden="true">⚙︎</span><span>Ajustes</span></a>
   </nav>
   <dialog id="switch-dialog" aria-labelledby="switch-title">
     <div class="section-heading"><div><p class="eyebrow">CAMBIO DE GRUPO</p><h2 id="switch-title">¿Descartar cambios?</h2></div></div>
-    <p class="muted">Los textos que todavía no guardaste se perderán al cambiar de grupo.</p>
+    <p class="muted">Los textos y borradores que todavía no guardaste se perderán al cambiar de grupo.</p>
     <div class="dialog-buttons"><button id="cancel-switch" type="button" class="secondary-button">Seguir editando</button><button id="confirm-switch" type="button" class="primary-button">Descartar</button></div>
+  </dialog>
+  <dialog id="announcement-dialog" class="announcement-dialog" aria-labelledby="announcement-review-title">
+    <div class="section-heading"><div><p class="eyebrow">CONFIRMACIÓN DE PUBLICACIÓN</p><h2 id="announcement-review-title">Revisar antes de publicar</h2></div></div>
+    <p class="muted">Destino autorizado: <strong id="announcement-review-group"></strong></p>
+    <article class="announcement-message"><small>Vista previa del servidor</small><div class="announcement-post-header">📣 ANUNCIO</div><h3 id="announcement-review-text-title"></h3><p id="announcement-review-text-body"></p></article>
+    <p class="info-note" id="announcement-review-note">Al confirmar, el anuncio de texto se publicará una vez en este grupo. Todavía no se ha enviado.</p>
+    <p id="announcement-expiry" class="muted announcement-expiry" aria-live="off"></p>
+    <div class="dialog-buttons"><button id="announcement-cancel" type="button" class="secondary-button">Cancelar</button><button id="announcement-confirm" type="button" class="primary-button">Publicar en el grupo</button></div>
   </dialog>
 </body>
 </html>

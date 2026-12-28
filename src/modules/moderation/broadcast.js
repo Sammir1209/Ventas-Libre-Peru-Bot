@@ -142,13 +142,13 @@ function renderConfirmationCard(draft, recipients) {
 }
 
 function register(bot) {
-  // ── Comando /anun (y alias: anuncio, difundir, broadcast) ──
-  bot.command(['anun', 'anuncio', 'difundir', 'broadcast'], requireStaff(), async (ctx) => {
+  // ── Comando /anun (y alias: difundir, broadcast) ──
+  bot.command(['anun', 'difundir', 'broadcast'], requireStaff(), async (ctx) => {
     try {
       const replyTo = ctx.message?.reply_to_message;
       const rawText = ctx.message?.text || ctx.message?.caption || '';
       const cleanDirectText = rawText
-        .replace(/^\/(?:anun|anuncio|difundir|broadcast)(?:@[a-zA-Z0-9_]+)?\s*/i, '')
+        .replace(/^\/(?:anun|difundir|broadcast)(?:@[a-zA-Z0-9_]+)?\s*/i, '')
         .trim();
 
       // Si no hay mensaje respondido ni texto directo ni multimedia con caption:

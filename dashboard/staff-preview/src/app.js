@@ -22,6 +22,8 @@
     more:'<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
     server:'<rect x="3" y="3" width="18" height="8" rx="2"/><rect x="3" y="13" width="18" height="8" rx="2"/><path d="M7 7h.01M7 17h.01M11 7h6M11 17h6"/>',
     copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+    announcement:'<path d="m3 10 13-5v14L3 14v-4Zm3 5 2 6h4l-2-5M20 8v0M20 12h2M20 16v0"/>',
+    image:'<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 16-5-5-8 8"/>',
     sparkle:'<path d="m12 2 2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2L12 2Z"/><path d="m19 2 .7 2.3L22 5l-2.3.7L19 8l-.7-2.3L16 5l2.3-.7Z"/>',
     review:'<path d="M12 22c5-2.5 8-6 8-11V5l-8-3-8 3v6c0 5 3 8.5 8 11Z"/><path d="M12 7v5M12 16h.01"/>',
     report:'<path d="M6 22V3l13 3-4 4 4 4-13-3"/><path d="M3 22h6"/>',
@@ -35,25 +37,30 @@
   const NAMES = {
     home:['Inicio','home'], community:['Comunidad','users'], protection:['Protección','shield'],
     settings:['Ajustes','settings'], status:['Estado','activity'], audit:['Auditoría','file'],
-    commands:['Comandos','terminal'], reports:['Reportes','report'], mediation:['Mediaciones','mediation'], moderation:['Moderación','review'], assistant:['Asistente IA','sparkle'], more:['Más','more']
+    commands:['Comandos','terminal'], reports:['Reportes','report'], mediation:['Mediaciones','mediation'], moderation:['Moderación','review'], assistant:['Asistente IA','sparkle'], announcements:['Anuncios','announcement'], more:['Más','more']
   };
   const desktopGroups = [
     ['GENERAL',['home','community']],
-    ['ADMINISTRACIÓN',['protection','moderation','assistant','settings']],
+    ['ADMINISTRACIÓN',['protection','moderation','announcements','assistant','settings']],
     ['CONSULTAS',['reports','mediation','status','audit','commands']]
   ];
   const mobileItems = ['home','community','protection','settings','more'];
   const roleNames = {admin:'Admin demo',moderator:'Moderador demo',viewer:'Lectura demo'};
   const allowedRoutes = {
     admin:new Set(Object.keys(NAMES)),
-    moderator:new Set(['home','community','reports','mediation','protection','moderation','assistant','settings','status','commands','more']),
+    moderator:new Set(['home','community','reports','mediation','protection','moderation','announcements','assistant','settings','status','commands','more']),
     viewer:new Set(['home','commands','more'])
   };
   const screen = document.querySelector('#screen');
   const dialog = document.querySelector('#role-dialog');
   const profileDialog = document.querySelector('#profile-dialog');
   const moderationDialog = document.querySelector('#moderation-dialog');
-  let moderationTrigger=null;
+  const announcementDialog = document.querySelector('#announcement-dialog');
+  let moderationTrigger=null,announcementTrigger=null,announcementPending=null,imageGeneration=0;
+  const announcementDefaults=Object.freeze({mode:'text',title:'Novedades de la comunidad',body:'¡Hola, comunidad! Recordamos revisar las reglas con /rules. Gracias por mantener un espacio respetuoso.',caption:''});
+  let announcement={...announcementDefaults},announcementImage=null,announcementResult='Sin simulación registrada',announcementError='';
+  const maxImageBytes=5*1024*1024;
+  const imageTypes=new Set(['image/png','image/jpeg','image/webp']);
   let profileTrigger = null;
   const roleButton = document.querySelector('#role-button');
   const toast = document.querySelector('#toast');
@@ -104,6 +111,7 @@
     ['Ayuda y normas',[['/help','Abre la guía de funciones.'],['/rules','Consulta las reglas de la comunidad.'],['/setrules [texto de ejemplo]','Ejemplo de edición de normas, reservado al personal autorizado.']]],
     ['Verificación y convivencia',[['/start','Opciones e instrucciones iniciales del bot.'],['Ya me uní','Comprueba grupos requeridos en el flujo real.'],['/revisar_ingreso [participante ficticio]','Ejemplo de revisión manual autorizada del ingreso.']]],
     ['Plantillas',[['/bienvenida','Guía para la plantilla de bienvenida.'],['/despedida','Guía para la plantilla de despedida.']]],
+    ['Anuncios propuestos',[['/anuncio','Propuesta futura: preparar un anuncio de texto o imagen en un único grupo autorizado. No activo hasta probarse en un entorno adecuado.'],['/anc','Alias propuesto para el mismo flujo individual de revisión y confirmación. No activo.']]],
     ['Administración e identidad',[['/paneladmin','Acceso al panel administrativo según los permisos reales.'],['/configuracion','Guía de configuración del bot.'],['/logo','Selector del logo con confirmación.'],['/identidad','Acceso alternativo al selector de identidad.']]]
   ];
   const html = {
@@ -132,6 +140,7 @@
       html.action('community','Verificaciones','50 pendientes · Ejemplo','users')+
       html.action('status','Estado y monitoreo','Servicio, cola y métricas','activity')+
       html.action('moderation','Moderación','Revisar una situación de ejemplo','review')+
+      html.action('announcements','Anuncios','Redactar y previsualizar en demo','announcement')+
       html.action('assistant','Asistente IA','Tono y respuesta simulada','sparkle')+
       html.action('commands','Catálogo de comandos','Ayuda, reglas e identidad','terminal')+
       '</div></section></div>'+
@@ -192,6 +201,25 @@
       '<ol class="step-list"><li><i>1</i><div><strong>Elegir acción y motivo</strong><small>Contexto general, sin identificar personas.</small></div></li><li><i>2</i><div><strong>Revisar vista previa</strong><small>Comprueba qué representa la simulación.</small></div></li><li><i>3</i><div><strong>Confirmar o cancelar</strong><small>Solo modifica el resultado en esta pantalla.</small></div></li></ol>'+
       '<div class="result-box"><span class="audit-icon">'+icon('tick')+'</span><div><small>Resultado local · No operativo</small><strong id="moderation-result"></strong></div></div></section></div>';
     },
+    announcements(){
+      const disabled=role==='admin'?'':' disabled';
+      return html.heading('COMUNICACIÓN · COMPOSITOR DEMO','Anuncios','Prepara un mensaje de texto o imagen en un solo grupo ficticio. No se envía.')+html.readonly()+
+      '<div class="privacy-banner">'+icon('lock')+'<div><strong>Destino único de ejemplo</strong><p>Comunidad de ejemplo · Sin mensajes directos, envíos masivos ni programación. Esta maqueta no publica nada.</p></div></div>'+
+      '<div class="layout-grid announcement-grid"><section class="card">'+html.title('Redactar anuncio','Borrador local')+
+      '<label class="form-label">Destino<select class="input" disabled><option>Comunidad de ejemplo · Único grupo</option></select></label>'+
+      '<fieldset class="announcement-modes"><legend>Formato del anuncio</legend><label class="mode-card"><input type="radio" name="announcementMode" value="text"'+(announcement.mode==='text'?' checked':'')+disabled+'><span>'+icon('chat')+'<strong>Texto</strong><small>Mensaje plano</small></span></label><label class="mode-card"><input type="radio" name="announcementMode" value="image"'+(announcement.mode==='image'?' checked':'')+disabled+'><span>'+icon('image')+'<strong>Imagen</strong><small>Archivo local</small></span></label></fieldset>'+
+      '<label class="form-label">Título<input class="input" id="announcement-title" data-announcement="title" maxlength="80"'+disabled+'><small class="form-help"><span id="announcement-title-count"></span>/80 caracteres</small></label>'+
+      '<div id="announcement-text-fields"><label class="form-label mt">Cuerpo del mensaje<textarea class="input announcement-body" id="announcement-body" data-announcement="body" maxlength="1000"'+disabled+'></textarea><small class="form-help"><span id="announcement-body-count"></span>/1000 caracteres · Texto plano</small></label></div>'+
+      '<div id="announcement-image-fields"><div class="form-label mt"><span id="announcement-file-label">Imagen local</span><div class="file-control"><input class="file-input" type="file" id="announcement-file" aria-labelledby="announcement-file-label" aria-describedby="announcement-file-help announcement-file-status" accept="image/png,image/jpeg,image/webp"'+disabled+'><label class="file-picker" for="announcement-file">Seleccionar imagen</label><span class="file-control-note">Solo local</span></div><small class="form-help" id="announcement-file-help">PNG, JPG o WebP · Máx. 5 MB · Solo en esta página</small></div><div class="selected-file" id="announcement-file-status"></div><button class="secondary-button mt" id="announcement-remove"'+disabled+'>Quitar imagen</button>'+
+      '<label class="form-label mt">Pie de imagen<textarea class="input" id="announcement-caption" data-announcement="caption" maxlength="300"'+disabled+'></textarea><small class="form-help"><span id="announcement-caption-count"></span>/300 caracteres · Opcional</small></label></div>'+
+      '<p class="announcement-error" id="announcement-error" role="alert" hidden></p>'+
+      '<div class="button-row"><button class="secondary-button" id="announcement-reset"'+disabled+'>Restablecer</button><button class="primary-button" id="announcement-review"'+disabled+'>Revisar anuncio</button></div></section>'+
+      '<section class="card">'+html.title('Vista previa','Telegram · Demo')+
+      '<div class="announcement-preview"><div class="announcement-chat-header"><span class="avatar">'+icon('announcement')+'</span><div><strong>Comunidad de ejemplo</strong><small>Destino ficticio</small></div><span class="small-chip">DEMO</span></div>'+
+      '<article class="announcement-bubble"><div class="announcement-sender"><span class="avatar">'+icon('shield')+'</span><div><strong>VLP Staff</strong><small>Composición de ejemplo</small></div></div><img id="announcement-preview-image" class="announcement-image" alt="Vista previa de la imagen local" hidden><h3 id="announcement-preview-title"></h3><p id="announcement-preview-body"></p><div class="announcement-meta"><span>'+icon('lock')+' Solo vista previa</span><span>00:00 · Ejemplo</span></div></article></div>'+
+      '<div class="dialog-note command-note">'+icon('info')+'<span>No uses etiquetas masivas ni información de personas. Las imágenes se quedan en tu dispositivo y nunca se cargan a un servidor.</span></div>'+
+      '<div class="result-box"><span class="audit-icon">'+icon('tick')+'</span><div><small>Resultado local</small><strong id="announcement-result"></strong></div></div></section></div>';
+    },
     assistant(){
       const disabled=role==='admin'?'':' disabled';
       return html.heading('CONFIGURACIÓN · SIMULACIÓN','Asistente IA','Define el tono y revisa una respuesta preescrita. No hay un modelo conectado.')+html.readonly()+
@@ -233,6 +261,7 @@
       return html.heading('HERRAMIENTAS DEL STAFF','Más','Accede a los módulos administrativos, las consultas y la guía.')+
       '<div class="more-grid"><section class="card quick-actions">'+html.title('Administración','Demo')+
       html.action('moderation','Moderación','Revisión, vista previa y confirmación','review')+
+      html.action('announcements','Anuncios','Compositor local de texto e imagen','announcement')+
       html.action('assistant','Asistente IA','Preferencias y respuesta de ejemplo','sparkle')+
       html.action('settings','Configuración','Bienvenida, reglas y horario','settings')+'</section>'+
       '<section class="card quick-actions">'+html.title('Consultas y operación','Solo muestra')+
@@ -243,6 +272,110 @@
       html.action('commands','Comandos','Catálogo de ayuda, reglas e identidad','terminal')+'</section></div>';
     }
   };
+  function clearAnnouncementImage(){
+    imageGeneration++;
+    if(announcementImage?.url)URL.revokeObjectURL(announcementImage.url);
+    announcementImage=null;
+    const modalImage=announcementDialog.querySelector('#announcement-dialog-image');
+    modalImage.removeAttribute('src');modalImage.hidden=true;
+  }
+  function imageSignature(bytes,type){
+    if(type==='image/png')return bytes.length>=8&&[137,80,78,71,13,10,26,10].every((n,i)=>bytes[i]===n);
+    if(type==='image/jpeg')return bytes.length>=3&&bytes[0]===255&&bytes[1]===216&&bytes[2]===255;
+    if(type==='image/webp')return bytes.length>=12&&[82,73,70,70].every((n,i)=>bytes[i]===n)&&[87,69,66,80].every((n,i)=>bytes[i+8]===n);
+    return false;
+  }
+  async function loadAnnouncementImage(file){
+    if(role!=='admin'||route!=='announcements')return;
+    clearAnnouncementImage();announcementError='';updateAnnouncement();
+    const generation=imageGeneration;
+    if(!file)return;
+    if(!imageTypes.has(file.type)||file.size<1||file.size>maxImageBytes){
+      announcementError='Selecciona PNG, JPG o WebP válido de hasta 5 MB.';updateAnnouncement();return;
+    }
+    let url;
+    try{
+      const bytes=new Uint8Array(await file.slice(0,12).arrayBuffer());
+      if(!imageSignature(bytes,file.type))throw new Error('invalid image');
+      if(generation!==imageGeneration||role!=='admin'||route!=='announcements')return;
+      url=URL.createObjectURL(file);
+      const probe=new Image();probe.src=url;await probe.decode();
+      if(!probe.naturalWidth||!probe.naturalHeight||probe.naturalWidth>4096||probe.naturalHeight>4096)throw new Error('invalid dimensions');
+      if(generation!==imageGeneration||role!=='admin'||route!=='announcements'){URL.revokeObjectURL(url);return}
+      announcementImage={url,size:file.size,width:probe.naturalWidth,height:probe.naturalHeight};
+      updateAnnouncement();
+    }catch{
+      if(url)URL.revokeObjectURL(url);
+      if(generation===imageGeneration&&role==='admin'&&route==='announcements'){
+        announcementError='No se pudo leer la imagen local. Usa PNG, JPG o WebP válido de hasta 4096 px por lado.';updateAnnouncement();
+      }
+    }
+  }
+  function announcementMessage(){return (announcement.mode==='image'?announcement.caption:announcement.body).trim()}
+  function updateAnnouncement(){
+    const root=document.querySelector('#announcement-preview-title');if(!root)return;
+    const isImage=announcement.mode==='image';
+    document.querySelector('#announcement-text-fields').hidden=isImage;
+    document.querySelector('#announcement-image-fields').hidden=!isImage;
+    root.textContent=announcement.title.trim()||'Título del anuncio';
+    document.querySelector('#announcement-preview-body').textContent=announcementMessage()||(isImage?'Pie de imagen opcional.':'Escribe un mensaje de ejemplo.');
+    const img=document.querySelector('#announcement-preview-image');
+    if(isImage&&announcementImage){img.src=announcementImage.url;img.hidden=false}else{img.hidden=true;img.removeAttribute('src')}
+    for(const key of ['title','body','caption'])document.querySelector('#announcement-'+key+'-count').textContent=String(announcement[key].length);
+    document.querySelector('#announcement-file-status').textContent=announcementImage?'Imagen local lista · '+announcementImage.width+' × '+announcementImage.height+' px':'Sin imagen seleccionada';
+    document.querySelector('#announcement-remove').disabled=role!=='admin'||!announcementImage;
+    const error=document.querySelector('#announcement-error');error.textContent=announcementError;error.hidden=!announcementError;
+    document.querySelector('#announcement-result').textContent=announcementResult;
+  }
+  function hydrateAnnouncement(){
+    if(route!=='announcements'||!allowedRoutes[role].has('announcements'))return;
+    document.querySelectorAll('[data-announcement]').forEach(input=>{
+      const key=input.dataset.announcement;input.value=announcement[key];input.addEventListener('input',()=>{
+        if(role!=='admin')return;announcement[key]=input.value;announcementError='';updateAnnouncement();
+      });
+    });
+    document.querySelectorAll('[name=announcementMode]').forEach(input=>input.addEventListener('change',()=>{
+      if(role!=='admin'||!input.checked||!['text','image'].includes(input.value))return;
+      announcement.mode=input.value;announcementError='';
+      if(announcement.mode==='text'){clearAnnouncementImage();document.querySelector('#announcement-file').value=''}
+      updateAnnouncement();
+    }));
+    document.querySelector('#announcement-file').addEventListener('change',event=>loadAnnouncementImage(event.target.files?.[0]));
+    updateAnnouncement();
+  }
+  function reviewAnnouncement(trigger){
+    if(role!=='admin'||route!=='announcements')return;
+    const title=announcement.title.trim(),body=announcementMessage();
+    const massTag=/(^|[^\w@])@(all|everyone|here|todos|grupo|canal)\b/i;
+    if(!title||title.length>80||announcement.body.length>1000||announcement.caption.length>300||(!body&&announcement.mode==='text')){
+      announcementError='Completa el título y el mensaje de texto dentro de los límites.';updateAnnouncement();return;
+    }
+    if(massTag.test(title)||massTag.test(body)){
+      announcementError='Elimina las etiquetas masivas. Usa texto plano dirigido a un solo grupo de ejemplo.';updateAnnouncement();return;
+    }
+    if(announcement.mode==='image'&&!announcementImage){
+      announcementError='Selecciona y valida una imagen local antes de revisar.';updateAnnouncement();return;
+    }
+    announcementError='';updateAnnouncement();
+    announcementTrigger=trigger;
+    announcementPending={title,body,mode:announcement.mode,imageUrl:announcement.mode==='image'?announcementImage.url:null};
+    announcementDialog.querySelector('#announcement-dialog-title-text').textContent=title;
+    announcementDialog.querySelector('#announcement-dialog-body').textContent=body;
+    const image=announcementDialog.querySelector('#announcement-dialog-image');
+    if(announcementPending.imageUrl){image.src=announcementPending.imageUrl;image.hidden=false}else{image.hidden=true;image.removeAttribute('src')}
+    announcementDialog.showModal();
+  }
+  function confirmAnnouncement(){
+    if(role!=='admin'||route!=='announcements'||!announcementPending)return;
+    announcementPending=null;
+    announcementResult='Anuncio de ejemplo revisado y simulado · No publicado';
+    updateAnnouncement();announcementDialog.close();
+    notify('Simulación completada. No se envió ni publicó ningún anuncio.');
+  }
+  function resetAnnouncement(){
+    if(role!=='admin'||route!=='announcements')return;
+    clearAnnouncementImage();announcement={...announcementDefaults};announcementPending=null;announcementError='';announcementResult='Sin simulación registrada';go(route);
+  }
   function optionMarkup(values,selected){
     return Object.entries(values).map(([value,label])=>'<option value="'+value+'"'+(selected===value?' selected':'')+'>'+label+'</option>').join('');
   }
@@ -328,7 +461,7 @@
         if(['verificationEnabled','welcomeEnabled','quiet'].includes(name))updateFlowSummary();
       });
     });
-    preview();updateAiPreview();updateFlowSummary();
+    preview();updateAiPreview();updateFlowSummary();hydrateAnnouncement();
     const result=document.querySelector('#moderation-result');if(result)result.textContent=moderationResult;
     const action=document.querySelector('#moderation-action'),reason=document.querySelector('#moderation-reason');
     if(action)action.addEventListener('change',()=>{if(role==='admin'&&Object.hasOwn(moderationActions,action.value))moderationAction=action.value});
@@ -394,6 +527,13 @@
   document.addEventListener('click',event=>{
     const b=event.target.closest('button');if(!b)return;
     if(b.dataset.route){go(b.dataset.route,true);return}
+    if(b.id==='announcement-review'){reviewAnnouncement(b);return}
+    if(b.id==='announcement-confirm'){confirmAnnouncement();return}
+    if(b.id==='announcement-reset'){resetAnnouncement();return}
+    if(b.id==='announcement-remove'&&route==='announcements'&&role==='admin'){
+      clearAnnouncementImage();document.querySelector('#announcement-file').value='';announcementError='';updateAnnouncement();return
+    }
+    if(Object.hasOwn(b.dataset,'closeAnnouncement')){announcementPending=null;announcementDialog.close();return}
     if(b.id==='moderation-preview'){showModerationPreview(b);return}
     if(b.id==='moderation-confirm'){confirmModeration();return}
     if(Object.hasOwn(b.dataset,'closeModeration')){moderationPending=null;moderationDialog.close();return}
@@ -419,7 +559,7 @@
     if(Object.hasOwn(b.dataset,'close')){dialog.close();roleButton.focus();return}
     if(b.id==='apply-role'){
       const next=dialog.querySelector('input[name=role]:checked')?.value;
-      if(Object.hasOwn(roleNames,next)){role=next;draft={...saved};moderationPending=null;document.getElementById('role-label').textContent=roleNames[role];roleButton.setAttribute('aria-label','Cambiar rol simulado. Rol actual: '+roleNames[role]+'. No cambia permisos reales.');go(route)}
+      if(Object.hasOwn(roleNames,next)){role=next;draft={...saved};moderationPending=null;clearAnnouncementImage();announcement={...announcementDefaults};announcementPending=null;announcementError='';announcementResult='Sin simulación registrada';document.getElementById('role-label').textContent=roleNames[role];roleButton.setAttribute('aria-label','Cambiar rol simulado. Rol actual: '+roleNames[role]+'. No cambia permisos reales.');go(route)}
       dialog.close();roleButton.focus();notify('Vista por rol simulada actualizada.');return
     }
     if(Object.hasOwn(b.dataset,'save'))save();
@@ -428,5 +568,7 @@
   dialog.addEventListener('close',()=>{roleButton.focus()});
   profileDialog.addEventListener('close',()=>{if(profileTrigger?.isConnected)profileTrigger.focus();profileTrigger=null});
   moderationDialog.addEventListener('close',()=>{moderationPending=null;if(moderationTrigger?.isConnected)moderationTrigger.focus();moderationTrigger=null});
+  announcementDialog.addEventListener('close',()=>{announcementPending=null;const image=announcementDialog.querySelector('#announcement-dialog-image');image.removeAttribute('src');image.hidden=true;if(announcementTrigger?.isConnected)announcementTrigger.focus();announcementTrigger=null});
+  window.addEventListener('pagehide',()=>{clearAnnouncementImage()});
   go('home');
 })();

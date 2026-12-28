@@ -10,6 +10,11 @@
     change: $('change-state'), modal: $('switch-dialog'),
     welcomeMode: $('welcome-mode'), farewell: $('farewell'), welcomeText: $('welcome-text'),
     farewellText: $('farewell-text'), rulesText: $('rules-text'),
+    annForm: $('announcement-form'), annTitle: $('announcement-title'), annBody: $('announcement-body'),
+    annPreview: $('announcement-preview'), annDiscard: $('announcement-discard'), annTarget: $('announcement-target'),
+    annStatus: $('announcement-status'), annChecked: $('announcement-checked'), annModal: $('announcement-dialog'),
+    annConfirm: $('announcement-confirm'), annCancel: $('announcement-cancel'), annExpiry: $('announcement-expiry'),
+    annReviewGroup: $('announcement-review-group'), annReviewTitle: $('announcement-review-text-title'), annReviewBody: $('announcement-review-text-body'),
   };
   const allowedModes = Object.freeze(['verified', 'all', 'off']);
   const allowedAutoDelete = Object.freeze([0, 30, 60, 300]);
@@ -19,6 +24,9 @@
     groups: '/api/staff-app/groups',
     group: '/api/staff-app/group',
     settings: '/api/staff-app/settings',
+    announcementPreview: '/api/staff-app/announcement/preview',
+    announcementConfirm: '/api/staff-app/announcement/confirm',
+    announcementCancel: '/api/staff-app/announcement/cancel',
   });
 
   // Never store this value in URL, local/sessionStorage, cookie or logs.
@@ -34,9 +42,15 @@
   let epoch = 0;
   let switchTarget = '';
   let activeRequest = null;
+  // Only server-issued preview data is retained, in memory and scoped to the
+  // selected group; a confirmation is consumed locally before any request.
+  let annBusy = '';
+  let annPending = null;
+  const annDeniedGroups = new Set();
+  const annUncertainGroups = new Set();
 
   class RequestError extends Error {
-    constructor(status) { super('No se pudo completar la solicitud.'); this.status = status; }
+    constructor(status, code = '') { super('No se pudo completar la solicitud.'); this.status = status; this.code = code; }
   }
 
   function setBadge(verified) {
@@ -75,6 +89,7 @@
   }
 
   function clearGroup() {
+    clearAnnouncement();
     groupId = '';
     baseline = null;
     nonce = '';
@@ -99,6 +114,8 @@
   }
 
   function failAuth(expired = true) {
+    const confirmationInFlight = annBusy === 'confirm';
+    annBusy = '';
     epoch++;
     activeRequest?.abort();
     activeRequest = null;
@@ -111,7 +128,7 @@
     flash('');
     accessState(expired ? 'Sesión vencida' : 'Acceso no autorizado',
       expired
-        ? 'Cierra esta Mini App y vuelve a abrirla desde Telegram para validar tu acceso.'
+        ? 'Cierra esta Mini App y vuelve a abrirla desde Telegram para validar tu acceso.' + (confirmationInFlight ? ' Si estabas publicando un anuncio, comprueba el grupo en Telegram antes de preparar otro.' : '')
         : 'Solo puedes acceder si tienes autorización vigente sobre un grupo configurado.',
       { kicker: 'ACCESO PROTEGIDO' });
   }
@@ -122,6 +139,7 @@
     if (remaining <= 0) return failAuth(true);
     const min = Math.floor(remaining / 60), sec = String(remaining % 60).padStart(2, '0');
     refs.session.textContent = 'Sesión · ' + min + ':' + sec;
+    updateAnnouncementExpiry();
   }
 
   function setExpiry(seconds) {
@@ -132,10 +150,11 @@
   }
 
   function setControls() {
-    refs.select.disabled = busy || saving;
-    const disabled = busy || saving || !baseline || !nonce;
+    refs.select.disabled = busy || saving || !!annBusy || !!annPending;
+    const disabled = busy || saving || !!annBusy || !!annPending || !baseline || !nonce;
     for (const field of fields) refs[field].disabled = disabled;
     updateDirty();
+    updateAnnouncementControls();
   }
 
   function values() {
@@ -178,7 +197,7 @@
     $('farewell-count').textContent = refs.farewellText.value.length + ' / 1200';
     $('rules-count').textContent = refs.rulesText.value.length + ' / 2600';
     const changed = Object.keys(draftChanges()).length > 0;
-    const enabled = !busy && !saving && !!baseline && !!nonce;
+    const enabled = !busy && !saving && !annBusy && !annPending && !!baseline && !!nonce;
     const valid = validEdit(values());
     refs.save.disabled = refs.saveMessages.disabled = !enabled || !changed || !valid;
     refs.discard.disabled = refs.discardMessages.disabled = !enabled || !changed;
@@ -242,7 +261,13 @@
         referrerPolicy: 'no-referrer',
         signal: controller.signal,
       });
-      if (!response.ok) throw new RequestError(response.status);
+      if (!response.ok) {
+        // Read only the one recognized failure code; never display raw errors
+        // or propagate response details into the interface.
+        let code = '';
+        try { if ((await response.json())?.code === 'UNCERTAIN') code = 'UNCERTAIN'; } catch {}
+        throw new RequestError(response.status, code);
+      }
       const result = await response.json();
       if (!result || result.ok !== true) throw new RequestError(502);
       return result;
@@ -273,7 +298,7 @@
   }
 
   async function loadGroups() {
-    if (!initData || busy || saving) return;
+    if (!initData || busy || saving || annBusy || annPending) return;
     const job = ++epoch;
     busy = true;
     clearWorkspace();
@@ -305,7 +330,7 @@
   }
 
   async function loadGroup(id, message = '') {
-    if (!initData || !groups.some(g => g.id === id) || saving) return;
+    if (!initData || !groups.some(g => g.id === id) || saving || annBusy || annPending) return;
     const job = ++epoch;
     activeRequest?.abort();
     busy = true;
@@ -325,6 +350,9 @@
       setExpiry(data.expiresIn);
       if (job !== epoch) return;
       refs.name.textContent = group.title;
+      refs.annTarget.textContent = group.title;
+      if (annDeniedGroups.has(id)) announcementFlash('No tienes permiso vigente para publicar anuncios en este grupo. Vuelve a abrir el panel si cambian tus permisos.', 'bad');
+      else if (annUncertainGroups.has(id)) showUncertainAnnouncement();
       refs.group.hidden = false;
       setNavigation(true);
       flash(message, message ? 'bad' : '');
@@ -349,7 +377,7 @@
 
   async function save(event) {
     event.preventDefault();
-    if (busy || saving || !baseline || !nonce || !groupId || !validEdit(values())) return;
+    if (busy || saving || annBusy || annPending || !baseline || !nonce || !groupId || !validEdit(values())) return;
     const changes = draftChanges();
     if (!Object.keys(changes).length) return;
     const id = groupId;
@@ -395,15 +423,231 @@
     if (refresh && job === epoch && initData) await loadGroup(id, refresh);
   }
 
+
+  function announcementFlash(text, kind = '') {
+    refs.annStatus.textContent = text;
+    refs.annStatus.className = 'notice announcement-status' + (kind ? ' ' + kind : '');
+    refs.annStatus.hidden = !text;
+  }
+
+  function clearAnnouncementDraft() {
+    refs.annTitle.value = '';
+    refs.annBody.value = '';
+  }
+
+  function closeAnnouncementPreview() {
+    annPending = null;
+    if (refs.annModal.open) refs.annModal.close();
+    refs.annReviewGroup.textContent = '';
+    refs.annReviewTitle.textContent = '';
+    refs.annReviewBody.textContent = '';
+    refs.annExpiry.textContent = '';
+  }
+
+  function clearAnnouncement() {
+    closeAnnouncementPreview();
+    clearAnnouncementDraft();
+    refs.annTarget.textContent = '';
+    refs.annChecked.hidden = true;
+    announcementFlash('');
+  }
+
+  function hasAnnouncementDraft() {
+    return !!(refs.annTitle.value || refs.annBody.value);
+  }
+
+  function announcementValues() {
+    return { title: refs.annTitle.value.trim(), body: refs.annBody.value.trim() };
+  }
+
+  function validAnnouncementText(title, body) {
+    if (typeof title !== 'string' || typeof body !== 'string' || !title.trim() || !body.trim()
+      || title.length > 70 || body.length > 1800) return false;
+    const text = title + '\n' + body;
+    // Client guidance only. The server independently validates the text.
+    const disallowed = /@|#[\p{L}\p{N}_]|<[^>]*>|(?:https?:|ftp:|mailto:|tg:|www\.|(?:[a-z0-9-]+\.)+[a-z]{2,}\b)|(?:token|api[ _-]?key|password|contrase(?:ña|na)|clave)\s*[:=]/iu;
+    return !disallowed.test(text);
+  }
+
+  function canComposeAnnouncement() {
+    return !!initData && !!groupId && !!baseline && !!nonce && !busy && !saving && !annBusy && !annPending
+      && !annDeniedGroups.has(groupId) && !annUncertainGroups.has(groupId) && expiresAt > Date.now();
+  }
+
+  function updateAnnouncementControls() {
+    $('announcement-title-count').textContent = refs.annTitle.value.length + ' / 70';
+    $('announcement-body-count').textContent = refs.annBody.value.length + ' / 1800';
+    const enabled = canComposeAnnouncement();
+    refs.annTitle.disabled = refs.annBody.disabled = !enabled;
+    const value = announcementValues();
+    refs.annPreview.disabled = !enabled || !validAnnouncementText(value.title, value.body);
+    refs.annPreview.textContent = annBusy === 'preview' ? 'Validando…' : 'Revisar anuncio';
+    refs.annDiscard.disabled = !enabled || !hasAnnouncementDraft();
+    refs.annConfirm.disabled = !annPending || !!annBusy || annPending.expiresAt <= Date.now();
+    refs.annCancel.disabled = !!annBusy || !annPending;
+    refs.annConfirm.textContent = annBusy === 'confirm' ? 'Publicando…' : 'Publicar en el grupo';
+    refs.annCancel.textContent = annBusy === 'cancel' ? 'Cancelando…' : 'Cancelar';
+    refs.annChecked.hidden = !groupId || !annUncertainGroups.has(groupId);
+    refs.annChecked.disabled = busy || saving || !!annBusy || !!annPending;
+  }
+
+  function updateAnnouncementExpiry() {
+    if (!annPending) return;
+    const seconds = Math.ceil((annPending.expiresAt - Date.now()) / 1000);
+    if (seconds <= 0) {
+      closeAnnouncementPreview();
+      announcementFlash('La vista previa venció. No se publicó ningún anuncio. Revisa nuevamente el texto antes de continuar.', 'bad');
+      setControls();
+      return;
+    }
+    refs.annExpiry.textContent = 'Confirmación válida durante ' + seconds + ' s.';
+  }
+
+  function showUncertainAnnouncement() {
+    announcementFlash('No se pudo confirmar el resultado de la publicación. Revisa directamente el grupo en Telegram: el anuncio podría haberse publicado. No se reintentará. Solo prepara otro aviso después de comprobarlo.', 'bad');
+  }
+
+  function announcementError(error, id, operation) {
+    if (error.status === 401) { failAuth(true); return; }
+    if (operation === 'confirm' && (error.code === 'UNCERTAIN' || error.status === 0 || error.status >= 500)) {
+      // An ambiguous response may follow a successful send; never replay or
+      // offer the previous text as a retry.
+      annUncertainGroups.add(id);
+      clearAnnouncementDraft();
+      showUncertainAnnouncement();
+      return;
+    }
+    if (error.status === 403) {
+      annDeniedGroups.add(id);
+      announcementFlash('No tienes autorización vigente para publicar anuncios en este grupo. No se volverá a solicitar la publicación. Si cambian tus permisos, vuelve a abrir la Mini App.', 'bad');
+      return;
+    }
+    if (operation === 'cancel') {
+      announcementFlash(error.status === 409
+        ? 'La confirmación ya no está vigente. No se solicitó publicar ningún anuncio.'
+        : 'La vista previa local se descartó. No se pudo comprobar la cancelación en el servidor; no se solicitó publicar ningún anuncio.', 'bad');
+      return;
+    }
+    if (error.status === 409) {
+      announcementFlash('La vista previa venció, cambió o ya se utilizó. No se repetirá la confirmación; revisa el grupo y prepara una nueva vista previa si corresponde.', 'bad');
+    } else if (error.status === 429) {
+      announcementFlash('Publicación limitada temporalmente. No se reintentará automáticamente. Espera y comprueba el grupo antes de preparar una nueva vista previa.', 'bad');
+    } else if (error.status === 400) {
+      announcementFlash('El servidor no aceptó el anuncio. Revisa la longitud y utiliza únicamente texto plano, sin enlaces, menciones ni datos privados.', 'bad');
+    } else {
+      announcementFlash('No se pudo obtener una vista previa segura del servidor. No se solicitó publicar ningún anuncio.', 'bad');
+    }
+  }
+
+  async function previewAnnouncement(event) {
+    event.preventDefault();
+    const value = announcementValues();
+    if (!canComposeAnnouncement()) return;
+    if (!validAnnouncementText(value.title, value.body)) {
+      announcementFlash('Completa título y mensaje en texto plano, sin enlaces, menciones, etiquetas ni credenciales.', 'bad');
+      return;
+    }
+    const id = groupId, job = ++epoch;
+    annBusy = 'preview';
+    announcementFlash('Validando el texto y los permisos del grupo…');
+    setControls();
+    try {
+      const data = await api(routes.announcementPreview, { groupId: id, title: value.title, body: value.body });
+      if (job !== epoch || id !== groupId) return;
+      const group = asGroup(data.group);
+      const preview = data.preview;
+      if (group.id !== id || !preview || !validAnnouncementText(preview.title, preview.body)
+        || !Number.isInteger(data.expiresIn) || data.expiresIn <= 0 || data.expiresIn > 120
+        || typeof refs.annModal.showModal !== 'function') throw new RequestError(502);
+      const confirmNonce = asNonce(data.confirmNonce);
+      const deadline = Math.min(expiresAt, Date.now() + Math.floor(data.expiresIn * 1000));
+      if (deadline <= Date.now()) throw new RequestError(409);
+      annPending = { groupId: id, confirmNonce, expiresAt: deadline };
+      refs.annTarget.textContent = group.title;
+      refs.annReviewGroup.textContent = group.title;
+      $('announcement-review-note').textContent = 'Al confirmar, el anuncio de texto se publicará una vez en este grupo. Todavía no se ha enviado.';
+      // These are the server preview values, not a client reconstruction.
+      refs.annReviewTitle.textContent = preview.title;
+      refs.annReviewBody.textContent = preview.body;
+      updateAnnouncementExpiry();
+      if (!annPending) return;
+      refs.annModal.showModal();
+      announcementFlash('Vista previa validada. Todavía no se publicó ningún anuncio.');
+    } catch (error) {
+      if (job !== epoch) return;
+      closeAnnouncementPreview();
+      announcementError(error, id, 'preview');
+    } finally {
+      if (job === epoch) { annBusy = ''; setControls(); }
+    }
+  }
+
+  async function resolveAnnouncement(operation) {
+    if (!annPending || annBusy || busy || saving || !initData || groupId !== annPending.groupId) return;
+    if (annPending.expiresAt <= Date.now() || expiresAt <= Date.now()) {
+      closeAnnouncementPreview();
+      announcementFlash('La confirmación venció. No se solicitó publicar.', 'bad');
+      setControls();
+      return;
+    }
+    const pending = annPending;
+    const id = pending.groupId, job = ++epoch;
+    // Consume locally before network. No repeat/automatic retry is possible,
+    // including while the server response is pending.
+    annPending = null;
+    annBusy = operation;
+    refs.annExpiry.textContent = operation === 'confirm' ? 'Solicitud de publicación en curso…' : 'Cancelación en curso…';
+    $('announcement-review-note').textContent = operation === 'confirm' ? 'Solicitando la publicación en el grupo indicado. No repitas la operación ni cierres el panel hasta conocer el resultado.' : 'Solicitando cancelar la vista previa. No se solicitó publicar.';
+    setControls();
+    try {
+      const route = operation === 'confirm' ? routes.announcementConfirm : routes.announcementCancel;
+      const data = await api(route, { groupId: id, confirmNonce: pending.confirmNonce });
+      if (job !== epoch || id !== groupId) return;
+      if (data.state !== (operation === 'confirm' ? 'published' : 'cancelled')) throw new RequestError(502);
+      closeAnnouncementPreview();
+      if (operation === 'confirm') {
+        clearAnnouncementDraft();
+        announcementFlash('Anuncio publicado en el grupo indicado.', 'good');
+      } else {
+        announcementFlash('Vista previa cancelada. No se publicó ningún anuncio.');
+      }
+    } catch (error) {
+      if (job !== epoch) return;
+      closeAnnouncementPreview();
+      announcementError(error, id, operation);
+    } finally {
+      if (job === epoch) { annBusy = ''; setControls(); }
+    }
+    if (job === epoch) {
+      // The preview button may be disabled after a successful publication.
+      (refs.annPreview.disabled ? refs.annTitle : refs.annPreview).focus();
+    }
+  }
+
+  function discardAnnouncementDraft() {
+    if (!canComposeAnnouncement()) return;
+    clearAnnouncementDraft();
+    announcementFlash('Borrador descartado.');
+    updateAnnouncementControls();
+  }
+
+  function acknowledgeAnnouncementCheck() {
+    if (!initData || !groupId || busy || saving || annBusy || annPending || !annUncertainGroups.has(groupId)) return;
+    annUncertainGroups.delete(groupId);
+    clearAnnouncementDraft();
+    announcementFlash('Comprobación reconocida. Prepara otro anuncio solo si es necesario; el texto previo no se volverá a enviar.');
+    setControls();
+  }
+
   function chooseGroup(id) {
-    if (busy || saving) return;
+    if (busy || saving || annBusy || annPending) return;
     if (!id) { clearGroup(); flash(''); return; }
     if (id !== groupId) loadGroup(id);
   }
 
   refs.select.addEventListener('change', () => {
     const id = refs.select.value;
-    if (Object.keys(draftChanges()).length) {
+    if (Object.keys(draftChanges()).length || hasAnnouncementDraft()) {
       switchTarget = id;
       refs.select.value = groupId;
       if (typeof refs.modal.showModal === 'function') refs.modal.showModal();
@@ -423,10 +667,25 @@
   refs.form.addEventListener('input', updateDirty);
   refs.form.addEventListener('change', updateDirty);
   refs.form.addEventListener('submit', save);
-  function discardEdits() { if (baseline && !saving) { fillSettings(baseline); flash('Cambios descartados.'); } }
+  function discardEdits() { if (baseline && !saving && !annBusy && !annPending) { fillSettings(baseline); flash('Cambios descartados.'); } }
   refs.discard.addEventListener('click', discardEdits);
   refs.discardMessages.addEventListener('click', discardEdits);
   refs.retry.addEventListener('click', loadGroups);
+  refs.annForm.addEventListener('input', () => {
+    if (!canComposeAnnouncement()) return;
+    const value = announcementValues();
+    if (value.title && value.body && !validAnnouncementText(value.title, value.body)) {
+      announcementFlash('Utiliza únicamente texto plano sin enlaces, menciones, etiquetas ni credenciales.', 'bad');
+    } else announcementFlash('');
+    updateAnnouncementControls();
+  });
+  refs.annForm.addEventListener('submit', previewAnnouncement);
+  refs.annDiscard.addEventListener('click', discardAnnouncementDraft);
+  refs.annConfirm.addEventListener('click', () => resolveAnnouncement('confirm'));
+  refs.annCancel.addEventListener('click', () => resolveAnnouncement('cancel'));
+  refs.annModal.addEventListener('cancel', event => { event.preventDefault(); if (!annBusy) resolveAnnouncement('cancel'); });
+  refs.annChecked.addEventListener('click', acknowledgeAnnouncementCheck);
+
 
   for (const a of document.querySelectorAll('a[data-section]')) {
     a.addEventListener('click', event => {

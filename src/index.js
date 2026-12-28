@@ -27,6 +27,7 @@ const burnReview = require('./modules/burn/review');
 const moderationHandler = require('./modules/moderation/handler');
 const groupsHandler = require('./modules/moderation/groups');
 const infoHandler = require('./modules/info/handler');
+const selfProfileHandler = require('./modules/selfProfile/handler');
 const helpHandler = require('./modules/help/handler');
 const aiHandler = require('./modules/ai/handler');
 const searchHandler = require('./modules/moderation/search');
@@ -194,8 +195,10 @@ async function main() {
   burnReview.register(bot);
   moderationHandler.register(bot);
   groupsHandler.register(bot);
+  require('./modules/announcements/register').register(bot);
   broadcastHandler.register(bot);
   helpHandler.register(bot);
+  selfProfileHandler.register(bot);
   infoHandler.register(bot);
   aiHandler.register(bot);
   searchHandler.register(bot);

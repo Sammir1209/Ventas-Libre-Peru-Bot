@@ -2,6 +2,8 @@
 const express=require('express');
 const {randomBytes,createHash}=require('node:crypto');
 const {verifyInitData,mainBotId,hasStaffAuthority,eligibleGroup,canManageRegisteredGroup}=require('../../modules/staffApp/security');
+const {createWebAnnouncements}=require('./announcements');
+const {createPublicationGate}=require('../../modules/announcements/publicationGate');
 function plainObject(value){return value&&typeof value==='object'&&!Array.isArray(value)&&Object.getPrototypeOf(value)===Object.prototype;}
 function allowedKeys(obj,keys){return plainObject(obj)&&Object.keys(obj).every(k=>keys.includes(k));}
 const SETTINGS_KEYS=['welcomeMode','farewell','welcomeText','farewellText','rulesText'];
@@ -29,8 +31,9 @@ function limitWindow(map,key,now,count,max=60_000){
   if(record.count>=count)return false;
   record.count++;return true;
 }
-function createStaffAppRouter({db,api,botToken,owners=[],origin,presentation,excludedGroupIds=[],assistantStatus={},clock=Date.now}){
+function createStaffAppRouter({db,api,botToken,owners=[],origin,presentation,excludedGroupIds=[],assistantStatus={},clock=Date.now,announcementGate=createPublicationGate()}){
   const router=express.Router(),botId=mainBotId(botToken);
+  const announcements=createWebAnnouncements({api,clock,gate:announcementGate});
   const nonces=new Map(),requestLimits=new Map(),anonymousLimits=new Map(),locks=new Set();
   const excluded=new Set(excludedGroupIds.map(Number).filter(Number.isSafeInteger));
   const expiresIn=auth=>Math.min(300,Math.max(0,Math.floor((auth.expiresAt-clock())/1000)));
@@ -132,6 +135,42 @@ function createStaffAppRouter({db,api,botToken,owners=[],origin,presentation,exc
       }finally{locks.delete(id);}
     }catch{return error(res,503,'UNAVAILABLE','No se pudieron guardar los ajustes. Revisa antes de reintentar.');}
   });
+  // Real single-group text announcement. Existing signed auth, origin, role and rate
+  // middleware applies to every endpoint; no media upload or broadcast routes.
+  router.post('/announcement/preview',async(req,res)=>{
+    const auth=req.staffAppAuth,id=req.body?.groupId;
+    if(!allowedKeys(req.body,['groupId','title','body'])||!validGroupId(id)||typeof req.body.title!=='string'||typeof req.body.body!=='string')return error(res,400,'INPUT','Completa el título y el texto del comunicado.');
+    if(!limitWindow(requestLimits,auth.userId+':announcement-preview',clock(),5))return error(res,429,'RATE','Demasiados borradores; espera un minuto.');
+    try{
+      const group=await authorizedGroup(auth,id);
+      if(!group)return error(res,403,'FORBIDDEN','No tienes permisos en esta comunidad.');
+      if(expiresIn(auth)<=0)return error(res,401,'AUTH','La sesión expiró. Abre nuevamente la Mini App.');
+      let result;
+      try{result=announcements.issue(auth,id,req.body.title,req.body.body);}
+      catch{return error(res,400,'INPUT','Usa título de hasta 70 caracteres y texto de hasta 1800, sin enlaces, menciones, etiquetas ni datos sensibles.');}
+      if(result.state==='expired')return error(res,401,'AUTH','La sesión expiró. Abre nuevamente la Mini App.');
+      if(result.state==='rate')return error(res,429,'RATE','Espera unos segundos antes de crear otro borrador.');
+      return res.json({ok:true,group:groupView(group),preview:result.preview,confirmNonce:result.confirmNonce,expiresIn:result.expiresIn});
+    }catch{return error(res,503,'UNAVAILABLE','No se pudo preparar el comunicado. No se publicó ningún mensaje.');}
+  });
+  async function announcementAction(req,res,action){
+    const auth=req.staffAppAuth,id=req.body?.groupId,nonce=req.body?.confirmNonce;
+    if(!allowedKeys(req.body,['groupId','confirmNonce'])||!validGroupId(id)||typeof nonce!=='string'||!/^[\w-]{32}$/.test(nonce))return error(res,400,'INPUT','Solicitud inválida.');
+    if(!limitWindow(requestLimits,auth.userId+':announcement-action',clock(),8))return error(res,429,'RATE','Demasiadas solicitudes; espera un minuto.');
+    try{
+      const group=await authorizedGroup(auth,id);
+      if(!group)return error(res,403,'FORBIDDEN','No tienes permisos en esta comunidad.');
+      if(expiresIn(auth)<=0)return error(res,401,'AUTH','La sesión expiró. Abre nuevamente la Mini App.');
+      const result=action==='cancel'?announcements.cancel(auth,id,nonce):await announcements.confirm(auth,id,nonce);
+      if(result.state==='stale')return error(res,409,'STALE','Borrador vencido, sustituido o ya utilizado. Prepara una nueva vista previa.');
+      if(result.state==='rate')return error(res,429,'RATE','Espera un minuto antes de publicar otro comunicado.');
+      if(result.state==='uncertain')return error(res,503,'UNCERTAIN','No se pudo confirmar el envío. Revisa el grupo antes de crear otro borrador; no se reintentará automáticamente.');
+      if(result.state==='published'||result.state==='cancelled')return res.json({ok:true,state:result.state});
+      return error(res,503,'UNAVAILABLE','Operación no disponible.');
+    }catch{return error(res,503,'UNAVAILABLE','No se pudo comprobar la operación. Revisa antes de continuar.');}
+  }
+  router.post('/announcement/confirm',(req,res)=>announcementAction(req,res,'confirm'));
+  router.post('/announcement/cancel',(req,res)=>announcementAction(req,res,'cancel'));
   router.use((_req,res)=>error(res,404,'NOT_FOUND','Operación no disponible.'));
   router.use((err,_req,res,_next)=>{
     if(err?.type==='entity.too.large')return error(res,413,'INPUT','Solicitud demasiado larga.');
