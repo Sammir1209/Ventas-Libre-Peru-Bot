@@ -877,6 +877,21 @@ async function getStaffMember(userId, tenantId = null) {
   return member;
 }
 
+// Mini App authority: current, minimal, main-tenant-only. No cache or fallback.
+async function getStaffAppAuthority(userId) {
+  if (!Number.isSafeInteger(userId) || userId <= 0) return null;
+  if (useSupabase && supabase) {
+    const { data, error } = await supabase.from('staff')
+      .select('user_id,role,tenant_id').eq('user_id', userId).is('tenant_id', null).maybeSingle();
+    return error ? null : data || null;
+  }
+  if (pool) {
+    const res = await pool.query('SELECT user_id, role, tenant_id FROM staff WHERE user_id = $1 AND tenant_id IS NULL', [userId]);
+    return res.rows[0] || null;
+  }
+  return null;
+}
+
 async function getAllStaff(tenantId = null) {
   if (useSupabase && supabase) {
     let query = supabase.from('staff').select('*').order('role').order('username');
@@ -1546,6 +1561,26 @@ async function getAllGroups(tenantId = null) {
       res = await pool.query(`SELECT * FROM official_groups WHERE tenant_id IS NULL ORDER BY added_at`);
     }
     return res.rows;
+  }
+  return [];
+}
+
+// Mini App group registry: only registered main-bot groups, no tenant fallback.
+async function getStaffAppGroups(chatId = null) {
+  if (chatId !== null && (!Number.isSafeInteger(chatId) || chatId >= 0)) return [];
+  if (useSupabase && supabase) {
+    let q = supabase.from('official_groups').select('chat_id,title,type,tenant_id')
+      .is('tenant_id', null).in('type', ['group','supergroup']);
+    q = chatId === null ? q.order('added_at').limit(21) : q.eq('chat_id', chatId).limit(1);
+    const { data, error } = await q;
+    if (error) throw new Error('Group registry unavailable');
+    return data || [];
+  }
+  if (pool) {
+    const rows = chatId === null
+      ? await pool.query("SELECT chat_id,title,type,tenant_id FROM official_groups WHERE tenant_id IS NULL AND type IN ('group','supergroup') ORDER BY added_at LIMIT 21")
+      : await pool.query("SELECT chat_id,title,type,tenant_id FROM official_groups WHERE tenant_id IS NULL AND type IN ('group','supergroup') AND chat_id = $1 LIMIT 1", [chatId]);
+    return rows.rows;
   }
   return [];
 }
@@ -3135,6 +3170,7 @@ module.exports = {
   setStaffRole,
   removeStaff,
   getStaffMember,
+  getStaffAppAuthority,
   getAllStaff,
   getStaffByRole,
   syncAuthorizedStaff,
@@ -3158,6 +3194,7 @@ module.exports = {
   registerOfficialGroup,
   removeGroup,
   getAllGroups,
+  getStaffAppGroups,
   setSetting,
   getSetting,
   // Burn / Lista Negra

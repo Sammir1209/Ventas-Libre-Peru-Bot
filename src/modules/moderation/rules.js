@@ -1,12 +1,25 @@
 const db=require('../../database/postgres');
 const presentation=require('../community/runtime');
 const {escapeHtml}=require('../../utils/formatting');
-const DEFAULT_RULES=[
- '1. Trata a las demás personas con respeto.',
- '2. Evita el spam y la publicidad no autorizada.',
- '3. No compartas datos privados, contenido ilegal ni material engañoso.',
- '4. Consulta al equipo administrador si necesitas ayuda o deseas reportar un problema.',
-].join('\n\n');
+const {heading,sectionTitle,DECORATION}=require('../../utils/communityStyle');
+const RULE_SECTIONS=[
+  ['01 · Convivencia','Participa con respeto. Evita insultos, acoso, discriminación y provocaciones.'],
+  ['02 · Publicaciones','Mantén los mensajes relacionados con el grupo. No envíes spam, publicidad no autorizada ni enlaces engañosos.'],
+  ['03 · Compraventa responsable','Ofrece únicamente productos y servicios permitidos que estés autorizado a vender. No compartas ni comercialices contraseñas, credenciales o sesiones de terceros.'],
+  ['04 · Seguridad y privacidad','Protege tus datos personales. No publiques información privada de otras personas ni envíes dinero ante una oferta sospechosa.'],
+  ['05 · Reportes y ayuda','Comunica las incidencias al equipo administrador por los canales autorizados. Aporta información pertinente sin difundir datos privados ni señalar públicamente a otros.'],
+  ['06 · Moderación','Respeta las indicaciones del staff. Las incidencias se revisan según su gravedad; puedes solicitar una revisión si consideras injusta una medida.'],
+];
+const DEFAULT_RULES=RULE_SECTIONS.map(([label,body])=>label+'\n'+body).join('\n\n');
+function renderRules(title,rules){
+  const body=rules===DEFAULT_RULES
+    ? RULE_SECTIONS.map(([label,content])=>sectionTitle(label,{decoration:DECORATION.sansBold})+'\n'+escapeHtml(content)).join('\n\n')
+    : escapeHtml(rules);
+  return ['📖 '+heading('Reglamento de la comunidad',{decoration:DECORATION.sansBoldItalic}),
+    '<b>'+title+'</b>', '━━━━━━━━━━━━━━━━━━',
+    'Lee estas normas antes de participar. Así cuidamos una convivencia segura y ordenada.',
+    '',body,'','<i>Gracias por formar parte de nuestra comunidad.</i>'].join('\n');
+}
 async function getGroupRules(chatId,tenantId=null){
   const settings=await presentation.get(chatId,tenantId);
   if(typeof settings.rulesText==='string')return settings.rulesText||DEFAULT_RULES;
@@ -21,7 +34,7 @@ function register(bot){
       if(isGroup&&!await presentation.registered(ctx,ctx.chat.id))return;
       const title=isGroup?escapeHtml(ctx.chat.title||'Comunidad'):'Comunidad';
       const rules=isGroup?await getGroupRules(ctx.chat.id,ctx.tenant?.id||null):DEFAULT_RULES;
-      await ctx.reply(`📖 <b>Normas de ${title}</b>\n━━━━━━━━━━━━━━━━━━\n\n${escapeHtml(rules)}\n\n<i>Participa con respeto y ayuda a cuidar esta comunidad.</i>`,{parse_mode:'HTML'});
+      await ctx.reply(renderRules(title,rules),{parse_mode:'HTML'});
     }catch{ await ctx.reply('No se pudieron consultar las normas. Intenta más tarde.'); }
   });
   bot.command(['setreglas','setrules'],async ctx=>{

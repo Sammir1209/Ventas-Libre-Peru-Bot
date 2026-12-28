@@ -37,7 +37,7 @@
     <div class="dialog-note"><span data-icon="lock"></span><div><strong>Acceso real, pendiente</strong><br>En una integración futura, el servidor deberá validar la identidad individual de Telegram y los permisos de cada comunidad. Aquí no se reciben credenciales.</div></div>
     <fieldset id="role-options"><legend>Rol para la vista</legend>
       <label class="role-option"><input type="radio" name="role" value="admin"><span><strong>Administrador</strong><small>Puede editar ajustes de ejemplo.</small></span></label>
-      <label class="role-option"><input type="radio" name="role" value="moderator"><span><strong>Moderador</strong><small>Consulta comunidad, reportes y mediaciones de ejemplo.</small></span></label>
+      <label class="role-option"><input type="radio" name="role" value="moderator"><span><strong>Moderador</strong><small>Consulta comunidad, moderación y ajustes de ejemplo.</small></span></label>
       <label class="role-option"><input type="radio" name="role" value="viewer"><span><strong>Solo lectura</strong><small>Consulta inicio y guía de comandos.</small></span></label>
     </fieldset>
     <button class="primary-button full" id="apply-role">Aplicar vista</button>
@@ -52,6 +52,13 @@
       <div class="dialog-note"><span data-icon="lock"></span><span>Perfil inventado. No hay identificadores, teléfono, historial entre grupos ni acciones sobre usuarios.</span></div>
       <button class="secondary-button full" data-close-profile>Volver a Comunidad</button>
     </div>
+  </dialog>
+  <dialog id="moderation-dialog" aria-labelledby="moderation-title">
+    <div class="dialog-head"><div><p class="eyebrow">SIMULACIÓN · VISTA PREVIA</p><h2 id="moderation-title">Revisar antes de confirmar</h2></div><button class="icon-button" data-close-moderation aria-label="Cancelar simulación" data-icon="x"></button></div>
+    <p class="subtle">Caso ficticio A · Sin destinatario ni registros reales.</p>
+    <div class="mod-summary"><div><small>Acción conceptual</small><strong id="mod-dialog-action"></strong></div><div><small>Motivo de ejemplo</small><strong id="mod-dialog-reason"></strong></div></div>
+    <div class="dialog-note"><span data-icon="lock"></span><span>Confirmar registrará el resultado solo en la maqueta. No enviará mensajes ni modificará Telegram.</span></div>
+    <div class="button-row"><button class="secondary-button" data-close-moderation>Cancelar</button><button class="primary-button" id="moderation-confirm">Registrar simulación</button></div>
   </dialog>
 </body>
 </html>

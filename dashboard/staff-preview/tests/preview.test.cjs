@@ -110,6 +110,54 @@ async function main(){
       assert.match(await welcome.inputValue(),/Bienvenido/);
       await screenshot(page,'02-ajustes-mobile.png');await screenshot(page,'02b-ajustes-mobile-full.png',true);await wideEnough();
     });
+    await check('manual verification, welcome and quiet status changes are local',async()=>{
+      await go('Ajustes');
+      const verification=page.getByRole('switch',{name:'Verificación de entrada'});
+      const welcome=page.getByRole('switch',{name:'Bienvenida tras verificar'});
+      assert.equal(await verification.isChecked(),true);assert.equal(await welcome.isChecked(),true);
+      await verification.uncheck();await welcome.uncheck();await page.getByRole('switch',{name:'Horario de ejemplo'}).check();
+      const status=page.locator('#flow-summary');assert.match(await status.innerText(),/Verificación · Inactivo/);assert.match(await status.innerText(),/Bienvenida · Inactivo/);assert.match(await status.innerText(),/Horario · Activo/);
+      await page.getByRole('button',{name:'Restablecer'}).click();
+      assert.equal(await verification.isChecked(),true);
+      await wideEnough();
+    });
+    await check('individual conceptual moderation preview, cancel and explicit confirm',async()=>{
+      await more('Moderación');
+      await page.getByRole('heading',{name:'Moderación',exact:true}).waitFor();
+      assert.match(await page.locator('#moderation-result').innerText(),/Sin simulación registrada/);
+      await page.locator('#moderation-action').selectOption('warning');await page.locator('#moderation-reason').selectOption('rules');
+      await page.getByRole('button',{name:'Previsualizar simulación'}).click();
+      const modal=page.getByRole('dialog',{name:'Revisar antes de confirmar'});
+      await modal.waitFor();assert.match(await modal.innerText(),/Advertencia de ejemplo/);assert.match(await modal.innerText(),/Normas de convivencia/);
+      await screenshot(page,'12-moderacion-confirmacion-mobile.png');
+      await modal.getByRole('button',{name:'Cancelar',exact:true}).click();
+      assert.match(await page.locator('#moderation-result').innerText(),/Sin simulación registrada/);
+      await page.locator('#moderation-action').selectOption('review');await page.locator('#moderation-reason').selectOption('context');
+      await page.getByRole('button',{name:'Previsualizar simulación'}).click();
+      await modal.getByRole('button',{name:'Registrar simulación'}).click();
+      assert.match(await page.locator('#moderation-result').innerText(),/Revisión humana de ejemplo/);
+      assert.match(await page.getByRole('status').innerText(),/No hubo ninguna acción en Telegram/);
+      await page.locator('#moderation-action').selectOption('restore');await page.locator('#moderation-reason').selectOption('restoration');
+      await page.getByRole('button',{name:'Previsualizar simulación'}).click();await modal.getByRole('button',{name:'Registrar simulación'}).click();
+      assert.match(await page.locator('#moderation-result').innerText(),/Restablecimiento de ejemplo/);
+      assert.equal(await page.locator('#screen input[type=text],#screen textarea,#screen a').count(),0);
+      await screenshot(page,'13-moderacion-mobile.png');await screenshot(page,'13b-moderacion-mobile-full.png',true);await wideEnough();
+    });
+    await check('AI configuration is prewritten, invocation-only and local',async()=>{
+      await more('Asistente IA');await page.getByRole('heading',{name:'Asistente IA',exact:true}).waitFor();
+      assert.equal(await page.getByRole('switch',{name:'Asistente habilitado'}).isChecked(),true);
+      assert.equal(await page.getByRole('combobox',{name:/Alcance/}).isDisabled(),true);
+      assert.match(await page.locator('#ai-example').innerText(),/¡Hola!/);
+      await page.locator('[data-setting=aiTone]').selectOption('formal');
+      assert.match(await page.locator('#ai-example').innerText(),/Las reglas de la comunidad/);
+      await page.getByRole('switch',{name:'Asistente habilitado'}).uncheck();
+      assert.match(await page.locator('#ai-example').innerText(),/Asistente desactivado/);
+      await page.getByRole('switch',{name:'Asistente habilitado'}).check();
+      await page.getByRole('button',{name:'Guardar en demo'}).click();await go('Inicio');await more('Asistente IA');
+      assert.equal(await page.locator('[data-setting=aiTone]').inputValue(),'formal');
+      assert.equal(await page.locator('#screen input[type=password],#screen textarea,#screen input[type=text]').count(),0);
+      await screenshot(page,'14-ia-mobile.png');await screenshot(page,'14b-ia-mobile-full.png',true);await wideEnough();
+    });
     await check('state/monitoring and commands accessible from Más',async()=>{
       await more('Estado y monitoreo');
       await page.getByRole('heading',{name:'Estado y monitoreo'}).waitFor();
@@ -119,6 +167,7 @@ async function main(){
       await page.getByRole('heading',{name:'Comandos'}).waitFor();
       assert.match(await page.locator('#screen').innerText(),/Ningún comando se envía/);
       assert.match(await page.locator('#screen').innerText(),/\/rules/);
+      for(const command of ['/setrules','/bienvenida','/despedida','/paneladmin','/revisar_ingreso','/logo'])assert.ok((await page.locator('#screen').innerText()).includes(command));
       await screenshot(page,'04-comandos-mobile.png');await screenshot(page,'04b-comandos-mobile-full.png',true);await wideEnough();
     });
     await check('audit filters only synthetic aggregate events',async()=>{
@@ -159,17 +208,21 @@ async function main(){
       assert.match(await page.locator('#screen').innerText(),/Vista restringida/);
       await go('Protección');assert.equal(await page.getByRole('switch',{name:'Antispam'}).isDisabled(),true);
       assert.equal(await page.getByRole('button',{name:'Guardar en demo'}).isDisabled(),true);
+      await more('Moderación');assert.equal(await page.getByRole('button',{name:'Previsualizar simulación'}).isDisabled(),true);
+      await more('Asistente IA');assert.equal(await page.getByRole('switch',{name:'Asistente habilitado'}).isDisabled(),true);
       await more('Reportes privados');assert.equal(await page.locator('#report-list').count(),1);
       await role('viewer');assert.match(await page.locator('#screen').innerText(),/Vista restringida/);
       assert.equal(await page.locator('#report-list').count(),0);
       await more('Mediaciones');assert.match(await page.locator('#screen').innerText(),/Vista restringida/);
+      await more('Moderación');assert.match(await page.locator('#screen').innerText(),/Vista restringida/);
+      await more('Asistente IA');assert.match(await page.locator('#screen').innerText(),/Vista restringida/);
       await go('Comunidad');assert.match(await page.locator('#screen').innerText(),/Vista restringida/);
       await go('Inicio');await role('admin');
       assert.match(await page.locator('#role-label').innerText(),/Admin demo/);
     });
     await check('320px smallest mobile: every page without horizontal overflow',async()=>{
       await page.setViewportSize({width:320,height:720});for(const name of ['Inicio','Comunidad','Protección','Ajustes','Más']){await go(name);await wideEnough()}
-      for(const name of ['Estado y monitoreo','Reportes privados','Mediaciones','Auditoría','Comandos']){await more(name);await wideEnough()}
+      for(const name of ['Estado y monitoreo','Reportes privados','Mediaciones','Moderación','Asistente IA','Auditoría','Comandos']){await more(name);await wideEnough()}
     });
     await check('keyboard focus, reduced motion and dialog semantics',async()=>{
       await page.setViewportSize({width:390,height:844});
@@ -187,7 +240,7 @@ async function main(){
       desktop.on('request',r=>requests.push(r.url()));desktop.on('pageerror',e=>errors.push(e.message));
       await desktop.route('**/*',route=>{if(!route.request().url().startsWith(base+'/')){external.push(route.request().url());return route.abort()}return route.continue()});
       await desktop.goto(base+'/');
-      assert.equal(await desktop.locator('#desktop-nav .nav-item').count(),9);
+      assert.equal(await desktop.locator('#desktop-nav .nav-item').count(),11);
       assert.equal(await desktop.locator('#mobile-nav').isVisible(),false);
       await wideEnough(desktop);await screenshot(desktop,'05-inicio-desktop.png',true);
       await desktop.locator('#desktop-nav').getByRole('button',{name:'Estado',exact:true}).focus();
@@ -195,6 +248,8 @@ async function main(){
       await screenshot(desktop,'06-monitoreo-desktop.png',true);
       await desktop.locator('#desktop-nav').getByRole('button',{name:'Reportes',exact:true}).click();await wideEnough(desktop);await screenshot(desktop,'10-reportes-desktop.png',true);
       await desktop.locator('#desktop-nav').getByRole('button',{name:'Mediaciones',exact:true}).click();await wideEnough(desktop);await screenshot(desktop,'11-mediaciones-desktop.png',true);
+      await desktop.locator('#desktop-nav').getByRole('button',{name:'Moderación',exact:true}).click();await wideEnough(desktop);await screenshot(desktop,'15-moderacion-desktop.png',true);
+      await desktop.locator('#desktop-nav').getByRole('button',{name:'Asistente IA',exact:true}).click();await wideEnough(desktop);await screenshot(desktop,'16-ia-desktop.png',true);
       await desktop.close();
     });
     await check('core palette foreground/background contrast at least 4.5:1',async()=>{

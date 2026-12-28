@@ -1,0 +1,142 @@
+'use strict';
+const express=require('express');
+const {randomBytes,createHash}=require('node:crypto');
+const {verifyInitData,mainBotId,hasStaffAuthority,eligibleGroup,canManageRegisteredGroup}=require('../../modules/staffApp/security');
+function plainObject(value){return value&&typeof value==='object'&&!Array.isArray(value)&&Object.getPrototypeOf(value)===Object.prototype;}
+function allowedKeys(obj,keys){return plainObject(obj)&&Object.keys(obj).every(k=>keys.includes(k));}
+const SETTINGS_KEYS=['welcomeMode','farewell','welcomeText','farewellText','rulesText'];
+function validSettings(value){
+  if(!allowedKeys(value,SETTINGS_KEYS)||!Object.keys(value).length)return false;
+  for(const [key,val] of Object.entries(value)){
+    if(key==='welcomeMode'){if(!['verified','all','off'].includes(val))return false;}
+    else if(key==='farewell'){if(typeof val!=='boolean')return false;}
+    else if(key==='rulesText'&&val===null){continue;}
+    else if(typeof val!=='string'||val.length>(key==='rulesText'?2600:1200)||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/.test(val))return false;
+  }
+  return true;
+}
+function validGroupId(v){return typeof v==='string'&&/^-[1-9]\d{0,15}$/.test(v)&&Number.isSafeInteger(Number(v));}
+function safeTitle(value){return String(value||'Comunidad').replace(/[\u0000-\u001f\u007f-\u009f]/g,' ').slice(0,100);}
+function pickSettings(s){
+  return {welcomeMode:['verified','all','off'].includes(s.welcomeMode)?s.welcomeMode:'verified',farewell:s.farewell===true,welcomeText:String(s.welcomeText||'').slice(0,1200),farewellText:String(s.farewellText||'').slice(0,1200),rulesText:typeof s.rulesText==='string'?s.rulesText.slice(0,2600):null,challenge:s.challenge===true,autoDelete:[0,30,60,300].includes(s.autoDelete)?s.autoDelete:0};
+}
+function snapshot(settings){return createHash('sha256').update(JSON.stringify(settings)).digest('hex');}
+function error(res,status,code,message){return res.status(status).json({ok:false,code,error:message});}
+function boundedSet(map,k,v,limit=2000){map.delete(k);map.set(k,v);while(map.size>limit)map.delete(map.keys().next().value);}
+function limitWindow(map,key,now,count,max=60_000){
+  const record=map.get(key);
+  if(!record||record.until<=now){boundedSet(map,key,{until:now+max,count:1});return true;}
+  if(record.count>=count)return false;
+  record.count++;return true;
+}
+function createStaffAppRouter({db,api,botToken,owners=[],origin,presentation,excludedGroupIds=[],assistantStatus={},clock=Date.now}){
+  const router=express.Router(),botId=mainBotId(botToken);
+  const nonces=new Map(),requestLimits=new Map(),anonymousLimits=new Map(),locks=new Set();
+  const excluded=new Set(excludedGroupIds.map(Number).filter(Number.isSafeInteger));
+  const expiresIn=auth=>Math.min(300,Math.max(0,Math.floor((auth.expiresAt-clock())/1000)));
+  router.use((req,res,next)=>{
+    res.set({'Cache-Control':'no-store, private','Pragma':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY'});
+    if(!origin||!botId||!api)return error(res,503,'UNAVAILABLE','Panel no disponible.');
+    // Native or web Telegram POST fetch must be same-origin. Do not set CORS or accept query auth.
+    if(req.method!=='POST')return error(res,405,'METHOD','Método no permitido.');
+    if(req.headers.origin!==origin||req.headers['sec-fetch-site']==='cross-site'||Object.keys(req.query||{}).length)return error(res,403,'ORIGIN','Abre el panel desde Telegram.');
+    if(!req.is('application/json'))return error(res,415,'CONTENT_TYPE','Formato no admitido.');
+    const ip=req.socket?.remoteAddress||'unknown';
+    if(!limitWindow(anonymousLimits,ip,clock(),150))return error(res,429,'RATE','Demasiadas solicitudes; espera un minuto.');
+    const raw=req.headers.authorization;
+    if(typeof raw!=='string'||!raw.startsWith('tma '))return error(res,401,'AUTH','Abre nuevamente la Mini App desde Telegram.');
+    const auth=verifyInitData(raw.slice(4),botToken,clock());
+    if(!auth)return error(res,401,'AUTH','Sesión inválida o vencida. Abre nuevamente la Mini App desde Telegram.');
+    if(!limitWindow(requestLimits,auth.userId+':all',clock(),30))return error(res,429,'RATE','Demasiadas solicitudes; espera un minuto.');
+    req.staffAppAuth=auth;next();
+  });
+  router.use(express.json({limit:'16kb',strict:true}));
+  router.use(async(req,res,next)=>{
+    if(!await hasStaffAuthority(db,owners,req.staffAppAuth.userId))return error(res,403,'FORBIDDEN','No tienes permiso de administración para este panel.');
+    next();
+  });
+  async function allGroups(chatId=null){
+    const groups=db.getStaffAppGroups?await db.getStaffAppGroups(chatId):await db.getAllGroups(null);
+    return Array.isArray(groups)?groups.filter(g=>eligibleGroup(g,excluded)):[];
+  }
+  const groupView=g=>({id:String(g.chat_id),title:safeTitle(g.title||g.chat_title)});
+  async function authorizedGroup(auth,groupId){
+    const group=(await allGroups(Number(groupId))).find(g=>String(g.chat_id)===groupId);
+    if(!group||!await canManageRegisteredGroup(api,group,auth.userId,botId,excluded))return null;
+    return group;
+  }
+  async function getSettings(id){
+    const result=pickSettings(await presentation.get(Number(id),null));
+    // Legacy group-specific rules, if present, remain visible only for an authorized group.
+    if(result.rulesText===null){
+      const legacy=await db.getSetting('rules_'+id,null);
+      if(typeof legacy==='string'&&legacy.trim())result.rulesText=legacy.slice(0,2600);
+    }
+    return result;
+  }
+  function issueNonce(auth,id,settings){
+    const key=randomBytes(24).toString('base64url');
+    boundedSet(nonces,key,{userId:auth.userId,proof:auth.proof,id,revision:snapshot(settings),expiresAt:Math.min(auth.expiresAt,clock()+120_000)},1500);
+    return key;
+  }
+  function takeNonce(auth,id,nonce){
+    if(typeof nonce!=='string'||!/^[\w-]{32}$/.test(nonce))return null;
+    const record=nonces.get(nonce);
+    if(!record||record.expiresAt<=clock()||record.userId!==auth.userId||record.proof!==auth.proof||record.id!==id)return null;
+    nonces.delete(nonce);
+    return record;
+  }
+  router.post('/groups',async(req,res)=>{
+    const auth=req.staffAppAuth;
+    if(!allowedKeys(req.body,[]))return error(res,400,'INPUT','Solicitud inválida.');
+    if(!limitWindow(requestLimits,auth.userId+':list',clock(),3))return error(res,429,'RATE','Actualiza la lista dentro de un minuto.');
+    const groups=[];
+    try{
+      const candidates=await allGroups();
+      // Limit Telegram lookups; do not enumerate members or profiles.
+      for(const group of candidates.slice(0,20)){
+        if(await canManageRegisteredGroup(api,group,auth.userId,botId,excluded))groups.push(groupView(group));
+      }
+      return res.json({ok:true,groups,expiresIn:expiresIn(auth),truncated:candidates.length>20});
+    }catch{return error(res,503,'UNAVAILABLE','No se pudo consultar el panel. Reintenta más tarde.');}
+  });
+  router.post('/group',async(req,res)=>{
+    const auth=req.staffAppAuth,id=req.body?.groupId;
+    if(!allowedKeys(req.body,['groupId'])||!validGroupId(id))return error(res,400,'INPUT','Grupo inválido.');
+    try{
+      const group=await authorizedGroup(auth,id);
+      if(!group)return error(res,403,'FORBIDDEN','No tienes permisos en esta comunidad.');
+      const settings=await getSettings(id);
+      if(expiresIn(auth)<=0)return error(res,401,'AUTH','La sesión expiró. Abre nuevamente la Mini App.');
+      return res.json({ok:true,group:groupView(group),settings,writeNonce:issueNonce(auth,id,settings),expiresIn:expiresIn(auth),assistant:{geminiConfigured:assistantStatus.geminiConfigured===true,groqConfigured:assistantStatus.groqConfigured===true,available:false}});
+    }catch{return error(res,503,'UNAVAILABLE','No se pudo consultar el panel. Reintenta más tarde.');}
+  });
+  router.post('/settings',async(req,res)=>{
+    const auth=req.staffAppAuth,id=req.body?.groupId,patch=req.body?.settings;
+    if(!allowedKeys(req.body,['groupId','writeNonce','settings'])||!validGroupId(id)||!validSettings(patch))return error(res,400,'INPUT','Ajustes inválidos.');
+    if(!limitWindow(requestLimits,auth.userId+':write',clock(),6))return error(res,429,'RATE','Demasiados cambios; espera un minuto.');
+    try{
+      const group=await authorizedGroup(auth,id);
+      if(!group)return error(res,403,'FORBIDDEN','No tienes permisos en esta comunidad.');
+      const nonce=takeNonce(auth,id,req.body.writeNonce);
+      if(!nonce||locks.has(id))return error(res,409,'STALE','Vuelve a abrir los ajustes antes de guardar.');
+      locks.add(id);
+      try{
+        const current=await getSettings(id);
+        if(snapshot(current)!==nonce.revision)return error(res,409,'STALE','Los ajustes cambiaron; actualízalos antes de guardar.');
+        if(expiresIn(auth)<=0)return error(res,401,'AUTH','La sesión expiró. Abre nuevamente la Mini App.');
+        // Existing scoped presentation module performs a second registered-group/admin check.
+        await presentation.update({api,chat:{type:'private',id:auth.userId},me:{id:botId},from:{id:auth.userId}},Number(id),patch);
+        const settings=await getSettings(id);
+        return res.json({ok:true,settings,writeNonce:issueNonce(auth,id,settings),expiresIn:expiresIn(auth)});
+      }finally{locks.delete(id);}
+    }catch{return error(res,503,'UNAVAILABLE','No se pudieron guardar los ajustes. Revisa antes de reintentar.');}
+  });
+  router.use((_req,res)=>error(res,404,'NOT_FOUND','Operación no disponible.'));
+  router.use((err,_req,res,_next)=>{
+    if(err?.type==='entity.too.large')return error(res,413,'INPUT','Solicitud demasiado larga.');
+    return error(res,400,'INPUT','Solicitud inválida.');
+  });
+  return router;
+}
+module.exports={createStaffAppRouter,validSettings,validGroupId};

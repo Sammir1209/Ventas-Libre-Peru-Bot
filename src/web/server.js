@@ -21,6 +21,18 @@ function createWebApp(mainBot = null) {
     app.set('mainBot', mainBot);
   }
 
+  // Isolated staff Mini App: own strict JSON/auth/rate policy, before the legacy key-protected API.
+  // No legacy header authentication or raw-auth logging is reachable from these routes.
+  const staffLocation=require('../modules/staffApp/security').appLocation();
+  const {createStaffAppRouter}=require('./staffApp/router');
+  const {mountStaffAppFrontend}=require('./staffApp/frontend');
+  app.use('/api/staff-app',createStaffAppRouter({
+    db,api:mainBot?.api,botToken:config.BOT_TOKEN,owners:config.OWNER_IDS,
+    origin:staffLocation?.origin,assistantStatus:{geminiConfigured:Object.hasOwn(process.env,'GEMINI_API_KEY'),groqConfigured:Object.hasOwn(process.env,'GROQ_API_KEY')},presentation:require('../modules/community/runtime'),
+    excludedGroupIds:[config.ESCROW_GROUP_ID,config.STAFF_CHAT_ID,config.LOG_CHANNEL_ID,config.BURN_CHAT_ID,config.PUBLIC_BURN_CHANNEL_ID],
+  }));
+  mountStaffAppFrontend(app,path.join(__dirname,'public','staff-app'));
+
   // ── Middlewares Globales ──
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: true, limit: '2mb' }));

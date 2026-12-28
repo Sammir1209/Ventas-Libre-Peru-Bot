@@ -22,6 +22,8 @@
     more:'<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
     server:'<rect x="3" y="3" width="18" height="8" rx="2"/><rect x="3" y="13" width="18" height="8" rx="2"/><path d="M7 7h.01M7 17h.01M11 7h6M11 17h6"/>',
     copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+    sparkle:'<path d="m12 2 2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2L12 2Z"/><path d="m19 2 .7 2.3L22 5l-2.3.7L19 8l-.7-2.3L16 5l2.3-.7Z"/>',
+    review:'<path d="M12 22c5-2.5 8-6 8-11V5l-8-3-8 3v6c0 5 3 8.5 8 11Z"/><path d="M12 7v5M12 16h.01"/>',
     report:'<path d="M6 22V3l13 3-4 4 4 4-13-3"/><path d="M3 22h6"/>',
     mediation:'<path d="M12 3 3 8l9 5 9-5-9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/>',
     info:'<circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7h.01"/>',
@@ -33,30 +35,36 @@
   const NAMES = {
     home:['Inicio','home'], community:['Comunidad','users'], protection:['Protección','shield'],
     settings:['Ajustes','settings'], status:['Estado','activity'], audit:['Auditoría','file'],
-    commands:['Comandos','terminal'], reports:['Reportes','report'], mediation:['Mediaciones','mediation'], more:['Más','more']
+    commands:['Comandos','terminal'], reports:['Reportes','report'], mediation:['Mediaciones','mediation'], moderation:['Moderación','review'], assistant:['Asistente IA','sparkle'], more:['Más','more']
   };
-  const desktopItems = ['home','community','reports','mediation','protection','settings','status','audit','commands'];
+  const desktopGroups = [
+    ['GENERAL',['home','community']],
+    ['ADMINISTRACIÓN',['protection','moderation','assistant','settings']],
+    ['CONSULTAS',['reports','mediation','status','audit','commands']]
+  ];
   const mobileItems = ['home','community','protection','settings','more'];
   const roleNames = {admin:'Admin demo',moderator:'Moderador demo',viewer:'Lectura demo'};
   const allowedRoutes = {
     admin:new Set(Object.keys(NAMES)),
-    moderator:new Set(['home','community','reports','mediation','protection','settings','status','commands','more']),
+    moderator:new Set(['home','community','reports','mediation','protection','moderation','assistant','settings','status','commands','more']),
     viewer:new Set(['home','commands','more'])
   };
   const screen = document.querySelector('#screen');
   const dialog = document.querySelector('#role-dialog');
   const profileDialog = document.querySelector('#profile-dialog');
+  const moderationDialog = document.querySelector('#moderation-dialog');
+  let moderationTrigger=null;
   let profileTrigger = null;
   const roleButton = document.querySelector('#role-button');
   const toast = document.querySelector('#toast');
   let route = 'home', role = 'admin', filter = 'all', auditFilter = 'all', reportFilter = 'all', toastTimer;
   const roles = [
     ['admin','Administrador','Configura los parámetros de demostración.'],
-    ['moderator','Moderador','Consulta comunidad, reportes ficticios, mediaciones agregadas, parámetros y estado; no ve la auditoría.'],
+    ['moderator','Moderador','Consulta comunidad, moderación y ajustes de ejemplo; no edita ni ve auditoría.'],
     ['viewer','Solo lectura','Consulta el inicio y la guía de comandos.']
   ];
   const initial = Object.freeze({
-    antiSpam:true,flood:true,notice:true,maxMessages:6,windowSeconds:10,
+    antiSpam:true,flood:true,notice:true,maxMessages:6,windowSeconds:10,verificationEnabled:true,welcomeEnabled:true,aiEnabled:true,aiTone:'cordial',
     welcome:'¡Bienvenido a Ventas Libre Perú, {nombre}! ✨\nRespeta a la comunidad y consulta las normas con /rules. Que tengas una excelente estadía.',
     rules:'1. Trata a los demás con respeto.\n2. Evita el spam y el contenido indebido.\n3. Sigue las indicaciones del equipo de staff.',
     farewell:'Gracias por ser parte de nuestra comunidad. ¡Hasta pronto!',
@@ -64,6 +72,15 @@
   });
   let saved = {...initial};
   let draft = {...initial};
+  let moderationAction='warning',moderationReason='context',moderationResult='Sin simulación registrada',moderationPending=null;
+  const moderationActions=Object.freeze({warning:'Advertencia de ejemplo',review:'Revisión humana de ejemplo',restore:'Restablecimiento de ejemplo'});
+  const moderationReasons=Object.freeze({context:'Revisar contexto',rules:'Normas de convivencia',frequency:'Frecuencia de mensajes',restoration:'Revisión concluida'});
+  const aiTones=Object.freeze({cordial:'Cordial',formal:'Formal',concise:'Conciso'});
+  const aiExamples=Object.freeze({
+    cordial:'¡Hola! Puedes consultar las reglas con /rules. Si necesitas más orientación, pregunta al equipo de staff. ✨',
+    formal:'Las reglas de la comunidad se encuentran en /rules. Para consultas adicionales, dirígete al equipo de staff.',
+    concise:'Consulta /rules. Si tienes dudas, contacta al staff.'
+  });
   const verification = [
     {key:'p1',initials:'P1',name:'Participante de prueba 01',state:'pending',detail:'Pendiente de completar los requisitos',role:'Miembro demo'},
     {key:'p2',initials:'P2',name:'Participante de prueba 02',state:'complete',detail:'Requisitos completados · Ejemplo',role:'Miembro demo'},
@@ -84,9 +101,10 @@
     {kind:'system',icon:'server',title:'Instancia de prueba disponible',desc:'Estado simulado · Sin conexión real',time:'09:30'}
   ];
   const commandCatalog = [
-    ['Ayuda y orientación',[['/help','Abre la guía de funciones.'],['/rules','Consulta las reglas de la comunidad.']]],
-    ['Verificación',[['/start','Opciones e instrucciones iniciales del bot.'],['Ya me uní','El botón del mensaje de bienvenida comprueba grupos requeridos en el flujo real.']]],
-    ['Configuración e identidad',[['/configuracion','Guía de configuración del bot.'],['/logo','Selector de logo con confirmación.'],['/identidad','Acceso alternativo al selector de identidad.']]]
+    ['Ayuda y normas',[['/help','Abre la guía de funciones.'],['/rules','Consulta las reglas de la comunidad.'],['/setrules [texto de ejemplo]','Ejemplo de edición de normas, reservado al personal autorizado.']]],
+    ['Verificación y convivencia',[['/start','Opciones e instrucciones iniciales del bot.'],['Ya me uní','Comprueba grupos requeridos en el flujo real.'],['/revisar_ingreso [participante ficticio]','Ejemplo de revisión manual autorizada del ingreso.']]],
+    ['Plantillas',[['/bienvenida','Guía para la plantilla de bienvenida.'],['/despedida','Guía para la plantilla de despedida.']]],
+    ['Administración e identidad',[['/paneladmin','Acceso al panel administrativo según los permisos reales.'],['/configuracion','Guía de configuración del bot.'],['/logo','Selector del logo con confirmación.'],['/identidad','Acceso alternativo al selector de identidad.']]]
   ];
   const html = {
     heading:(tag,title,sub)=>'<div class="screen-heading"><p class="eyebrow">'+tag+'</p><h1 tabindex="-1" id="screen-title">'+title+'</h1><p>'+sub+'</p></div>',
@@ -113,8 +131,8 @@
       '<section class="card">'+html.title('Acceso rápido','Simulación')+'<div class="quick-actions">'+
       html.action('community','Verificaciones','50 pendientes · Ejemplo','users')+
       html.action('status','Estado y monitoreo','Servicio, cola y métricas','activity')+
-      html.action('reports','Reportes privados','Casos ficticios por estado','report')+
-      html.action('mediation','Mediaciones','Indicadores agregados · Demo','mediation')+
+      html.action('moderation','Moderación','Revisar una situación de ejemplo','review')+
+      html.action('assistant','Asistente IA','Tono y respuesta simulada','sparkle')+
       html.action('commands','Catálogo de comandos','Ayuda, reglas e identidad','terminal')+
       '</div></section></div>'+
       '<section class="card recent-card"><div class="section-label"><h2>Actividad reciente</h2><button data-route="audit" class="link-button">Ver auditoría</button></div><div class="list">'+audit.slice(0,2).map(html.auditRow).join('')+'</div></section>';
@@ -137,7 +155,11 @@
       '</div><div class="dialog-note">'+icon('info')+'<span>Estos controles cambian solamente la maqueta. No ejecutan restricciones ni afectan a ningún usuario.</span></div></div>'+html.buttons()+'</section></div>';
     },
     settings(){
-      return html.heading('PERSONALIZACIÓN','Ajustes','Organiza bienvenida, reglas, despedida y horario de ejemplo.')+html.readonly()+
+      return html.heading('PERSONALIZACIÓN','Ajustes','Organiza verificación, bienvenida, reglas, despedida y horario de ejemplo.')+html.readonly()+
+      '<section class="card flow-card">'+html.title('Flujos de comunidad','Control manual · Demo')+
+      html.switch('verificationEnabled','Verificación de entrada','Configura únicamente el estado visual de ejemplo.')+
+      html.switch('welcomeEnabled','Bienvenida tras verificar','Representa si la plantilla está habilitada en la maqueta.')+
+      '<div class="flow-summary" aria-live="polite" id="flow-summary"></div></section>'+
       '<div class="layout-grid"><section class="card">'+html.title('Mensajes y normas','Plantillas demo')+
       '<div class="panel-group">'+html.textarea('welcome','Bienvenida tras verificar','{nombre} representa un participante ficticio.')+html.textarea('rules','Reglas · /rules','Solo vista previa: el texto no se publicará.')+html.textarea('farewell','Despedida','Sin envío automático.')+'</div></section>'+
       '<section class="card">'+html.title('Vista previa de bienvenida','Ejemplo')+'<div class="preview-chat"><span class="avatar">'+icon('user')+'</span><div class="bubble"><strong>VLP Bot · Demostración</strong><span id="welcome-preview"></span></div></div><div class="panel-divider"></div>'+html.title('Horario silencioso','Local')+
@@ -156,6 +178,32 @@
       return html.heading('TRAZABILIDAD · DEMO','Auditoría','Eventos ficticios sin contenido de mensajes ni datos personales.')+
       '<section class="card">'+html.title('Eventos recientes','Hoy · Ejemplo')+
       '<div class="filters" aria-label="Filtrar eventos">'+[['all','Todos'],['community','Comunidad'],['protection','Protección'],['settings','Ajustes'],['system','Sistema']].map(([id,name])=>'<button class="filter" data-audit-filter="'+id+'" aria-pressed="'+(auditFilter===id)+'">'+name+'</button>').join('')+'</div><div class="list" id="audit-list">'+auditRows()+'</div></section>';
+    },
+    moderation(){
+      const disabled=role==='admin'?'':' disabled';
+      return html.heading('MODERACIÓN · TALLER DEMO','Moderación','Prueba la secuencia de revisión, vista previa y confirmación en un caso inventado.')+html.readonly()+
+      '<div class="privacy-banner">'+icon('review')+'<div><strong>Simulación individual sin destinatario</strong><p>No envía advertencias, cambia accesos ni ejecuta sanciones. La revisión humana es imprescindible en un sistema real.</p></div></div>'+
+      '<div class="layout-grid mod-grid"><section class="card">'+html.title('Situación de ejemplo','Caso ficticio A')+
+      '<div class="scenario-card"><span class="audit-icon orange">'+icon('report')+'</span><div><strong>Consulta de convivencia</strong><small>Escenario sin usuarios ni mensajes reales</small></div></div>'+
+      '<label class="form-label">Acción conceptual<select class="input" id="moderation-action"'+disabled+'>'+optionMarkup(moderationActions,moderationAction)+'</select></label>'+
+      '<label class="form-label mt">Motivo general<select class="input" id="moderation-reason"'+disabled+'>'+optionMarkup(moderationReasons,moderationReason)+'</select><small class="form-help">Solo opciones genéricas; no introduzcas datos ni acusaciones.</small></label>'+
+      '<button class="primary-button full" id="moderation-preview"'+disabled+'>'+icon('review')+'<span>Previsualizar simulación</span></button></section>'+
+      '<section class="card">'+html.title('Secuencia de revisión','Pasos ficticios')+
+      '<ol class="step-list"><li><i>1</i><div><strong>Elegir acción y motivo</strong><small>Contexto general, sin identificar personas.</small></div></li><li><i>2</i><div><strong>Revisar vista previa</strong><small>Comprueba qué representa la simulación.</small></div></li><li><i>3</i><div><strong>Confirmar o cancelar</strong><small>Solo modifica el resultado en esta pantalla.</small></div></li></ol>'+
+      '<div class="result-box"><span class="audit-icon">'+icon('tick')+'</span><div><small>Resultado local · No operativo</small><strong id="moderation-result"></strong></div></div></section></div>';
+    },
+    assistant(){
+      const disabled=role==='admin'?'':' disabled';
+      return html.heading('CONFIGURACIÓN · SIMULACIÓN','Asistente IA','Define el tono y revisa una respuesta preescrita. No hay un modelo conectado.')+html.readonly()+
+      '<div class="layout-grid"><section class="card">'+html.title('Comportamiento','Preferencias mock')+
+      html.switch('aiEnabled','Asistente habilitado','Activa o desactiva la vista previa; no inicia un servicio.')+
+      '<label class="form-label mt">Tono de respuesta<select class="input" data-setting="aiTone"'+disabled+'>'+optionMarkup(aiTones,draft.aiTone)+'</select></label>'+
+      '<label class="form-label mt">Alcance<select class="input" disabled><option>Solo cuando se invoca</option></select><small class="form-help">El asistente de ejemplo nunca se activa por monitorización automática.</small></label>'+
+      '<div class="dialog-note command-note">'+icon('lock')+'<span>Sin claves, llamadas a modelos, conversaciones guardadas, contenido de mensajes ni perfiles de personas.</span></div>'+html.buttons()+'</section>'+
+      '<section class="card">'+html.title('Vista previa de tono','Texto preescrito')+
+      '<div class="ai-preview-state" id="ai-preview-state"></div><div class="ai-chat"><div class="ai-question"><span>Pregunta ficticia</span><strong>¿Dónde puedo leer las reglas?</strong></div>'+
+      '<div class="ai-answer"><span class="action-icon">'+icon('sparkle')+'</span><div><strong>Respuesta de muestra</strong><p id="ai-example"></p></div></div></div>'+
+      '<div class="dialog-note command-note">'+icon('info')+'<span>La IA propuesta orientaría únicamente cuando se la invoque. No perfila, evalúa ni sanciona a miembros automáticamente.</span></div></section></div>';
     },
     reports(){
       return html.heading('MODERACIÓN · VISTA PRIVADA DEMO','Reportes','Casos ficticios y limitados a categorías generales. Sin datos de personas.')+
@@ -182,10 +230,50 @@
       '<div class="dialog-note command-note">'+icon('lock')+'<span>Ningún comando se envía desde este prototipo; no hay token ni sesión de Telegram.</span></div>';
     },
     more(){
-      return html.heading('HERRAMIENTAS DEL STAFF','Más','Consulta las secciones de operación y documentación.')+
-      '<div class="card quick-actions">'+html.action('status','Estado y monitoreo','Disponibilidad, tareas y métricas ficticias','activity')+html.action('reports','Reportes privados','Casos de moderación ficticios','report')+html.action('mediation','Mediaciones','Resumen agregado de ejemplo','mediation')+html.action('audit','Auditoría','Historial sintético','file')+html.action('commands','Comandos','Catálogo de ayuda, reglas e identidad','terminal')+'</div>';
+      return html.heading('HERRAMIENTAS DEL STAFF','Más','Accede a los módulos administrativos, las consultas y la guía.')+
+      '<div class="more-grid"><section class="card quick-actions">'+html.title('Administración','Demo')+
+      html.action('moderation','Moderación','Revisión, vista previa y confirmación','review')+
+      html.action('assistant','Asistente IA','Preferencias y respuesta de ejemplo','sparkle')+
+      html.action('settings','Configuración','Bienvenida, reglas y horario','settings')+'</section>'+
+      '<section class="card quick-actions">'+html.title('Consultas y operación','Solo muestra')+
+      html.action('status','Estado y monitoreo','Disponibilidad, tareas y métricas ficticias','activity')+
+      html.action('reports','Reportes privados','Casos de moderación ficticios','report')+
+      html.action('mediation','Mediaciones','Resumen agregado de ejemplo','mediation')+
+      html.action('audit','Auditoría','Historial sintético','file')+
+      html.action('commands','Comandos','Catálogo de ayuda, reglas e identidad','terminal')+'</section></div>';
     }
   };
+  function optionMarkup(values,selected){
+    return Object.entries(values).map(([value,label])=>'<option value="'+value+'"'+(selected===value?' selected':'')+'>'+label+'</option>').join('');
+  }
+  function updateAiPreview(){
+    const state=document.querySelector('#ai-preview-state'),example=document.querySelector('#ai-example');
+    if(!state||!example)return;
+    state.textContent=(draft.aiEnabled?'Habilitado · ':'Deshabilitado · ')+(aiTones[draft.aiTone]||'Cordial');
+    state.className='ai-preview-state state-label'+(draft.aiEnabled?' complete':'');
+    example.textContent=draft.aiEnabled?(aiExamples[draft.aiTone]||aiExamples.cordial):'Asistente desactivado en la maqueta. No se genera una respuesta.';
+  }
+  function updateFlowSummary(){
+    const el=document.querySelector('#flow-summary');if(!el)return;
+    el.innerHTML=[['Verificación',draft.verificationEnabled],['Bienvenida',draft.welcomeEnabled],['Horario',draft.quiet]].map(([label,on])=>'<span class="state-label'+(on?' complete':'')+'">'+label+' · '+(on?'Activo':'Inactivo')+'</span>').join('');
+  }
+  function showModerationPreview(trigger){
+    if(route!=='moderation'||role!=='admin')return;
+    if(!Object.hasOwn(moderationActions,moderationAction)||!Object.hasOwn(moderationReasons,moderationReason))return;
+    moderationTrigger=trigger;moderationPending={action:moderationAction,reason:moderationReason};
+    moderationDialog.querySelector('#mod-dialog-action').textContent=moderationActions[moderationAction];
+    moderationDialog.querySelector('#mod-dialog-reason').textContent=moderationReasons[moderationReason];
+    moderationDialog.showModal();
+  }
+  function confirmModeration(){
+    if(route!=='moderation'||role!=='admin'||!moderationPending)return;
+    const action=moderationPending.action,reason=moderationPending.reason;
+    moderationPending=null;
+    moderationResult=moderationActions[action]+' · '+moderationReasons[reason]+' · Registrado solo en demo';
+    const result=document.querySelector('#moderation-result');if(result)result.textContent=moderationResult;
+    moderationDialog.close();
+    notify('Simulación registrada. No hubo ninguna acción en Telegram.');
+  }
   function numberField(name,title,min,max){
     return '<label class="form-label">'+title+'<input type="number" inputmode="numeric" class="input" data-setting="'+name+'" min="'+min+'" max="'+max+'" step="1"'+(role==='admin'?'':' disabled')+'></label>';
   }
@@ -217,8 +305,8 @@
   function nav(id,mobile=false){
     const target=document.getElementById(id);
     const active=mobile&&!mobileItems.includes(route)?'more':route;
-    const items=mobile?mobileItems:desktopItems;
-    target.innerHTML=items.map(key=>'<button type="button" data-route="'+key+'" class="nav-item" '+(key===active?'aria-current="page"':'')+'><span data-icon="'+NAMES[key][1]+'"></span><span>'+NAMES[key][0]+'</span></button>').join('');
+    const item=key=>'<button type="button" data-route="'+key+'" class="nav-item" '+(key===active?'aria-current="page"':'')+'><span data-icon="'+NAMES[key][1]+'"></span><span>'+NAMES[key][0]+'</span></button>';
+    target.innerHTML=mobile?mobileItems.map(item).join(''):desktopGroups.map(([label,items])=>'<div class="nav-group"><p>'+label+'</p>'+items.map(item).join('')+'</div>').join('');
   }
   function iconsIn(root=document){
     root.querySelectorAll('[data-icon]').forEach(node=>{if (!node.querySelector('svg')) node.innerHTML=icon(node.dataset.icon);});
@@ -236,9 +324,15 @@
         if(role!=='admin')return;
         draft[name]=input.type==='checkbox'?input.checked:input.type==='number'?(input.value===''?'':Number(input.value)):input.value;
         if(name==='welcome')preview();
+        if(name==='aiEnabled'||name==='aiTone')updateAiPreview();
+        if(['verificationEnabled','welcomeEnabled','quiet'].includes(name))updateFlowSummary();
       });
     });
-    preview();
+    preview();updateAiPreview();updateFlowSummary();
+    const result=document.querySelector('#moderation-result');if(result)result.textContent=moderationResult;
+    const action=document.querySelector('#moderation-action'),reason=document.querySelector('#moderation-reason');
+    if(action)action.addEventListener('change',()=>{if(role==='admin'&&Object.hasOwn(moderationActions,action.value))moderationAction=action.value});
+    if(reason)reason.addEventListener('change',()=>{if(role==='admin'&&Object.hasOwn(moderationReasons,reason.value))moderationReason=reason.value});
   }
   function go(key,focus=false){
     if(!Object.hasOwn(pages,key))key='home';
@@ -283,13 +377,16 @@
       if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.quietStart)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.quietEnd)){
         notify('Selecciona horas válidas.');return;
       }
-      for(const key of ['welcome','rules','farewell','quiet','quietStart','quietEnd'])saved[key]=draft[key];
+      for(const key of ['verificationEnabled','welcomeEnabled','welcome','rules','farewell','quiet','quietStart','quietEnd'])saved[key]=draft[key];
+    }else if(route==='assistant'){
+      if(!Object.hasOwn(aiTones,draft.aiTone))return;
+      for(const key of ['aiEnabled','aiTone'])saved[key]=draft[key];
     }else return;
     notify('Ajustes guardados solo en esta vista de demostración.');
   }
   function reset(){
     if(role!=='admin')return;
-    const keys=route==='protection'?['antiSpam','flood','notice','maxMessages','windowSeconds']:['welcome','rules','farewell','quiet','quietStart','quietEnd'];
+    const keys=route==='protection'?['antiSpam','flood','notice','maxMessages','windowSeconds']:route==='assistant'?['aiEnabled','aiTone']:['verificationEnabled','welcomeEnabled','welcome','rules','farewell','quiet','quietStart','quietEnd'];
     for(const key of keys)draft[key]=saved[key];
     go(route);
     notify('Cambios sin guardar descartados.');
@@ -297,6 +394,9 @@
   document.addEventListener('click',event=>{
     const b=event.target.closest('button');if(!b)return;
     if(b.dataset.route){go(b.dataset.route,true);return}
+    if(b.id==='moderation-preview'){showModerationPreview(b);return}
+    if(b.id==='moderation-confirm'){confirmModeration();return}
+    if(Object.hasOwn(b.dataset,'closeModeration')){moderationPending=null;moderationDialog.close();return}
     if(Object.hasOwn(b.dataset,'filter')){
       filter=b.dataset.filter;
       document.querySelectorAll('[data-filter]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.filter===filter)));
@@ -319,7 +419,7 @@
     if(Object.hasOwn(b.dataset,'close')){dialog.close();roleButton.focus();return}
     if(b.id==='apply-role'){
       const next=dialog.querySelector('input[name=role]:checked')?.value;
-      if(Object.hasOwn(roleNames,next)){role=next;draft={...saved};document.getElementById('role-label').textContent=roleNames[role];roleButton.setAttribute('aria-label','Cambiar rol simulado. Rol actual: '+roleNames[role]+'. No cambia permisos reales.');go(route)}
+      if(Object.hasOwn(roleNames,next)){role=next;draft={...saved};moderationPending=null;document.getElementById('role-label').textContent=roleNames[role];roleButton.setAttribute('aria-label','Cambiar rol simulado. Rol actual: '+roleNames[role]+'. No cambia permisos reales.');go(route)}
       dialog.close();roleButton.focus();notify('Vista por rol simulada actualizada.');return
     }
     if(Object.hasOwn(b.dataset,'save'))save();
@@ -327,5 +427,6 @@
   });
   dialog.addEventListener('close',()=>{roleButton.focus()});
   profileDialog.addEventListener('close',()=>{if(profileTrigger?.isConnected)profileTrigger.focus();profileTrigger=null});
+  moderationDialog.addEventListener('close',()=>{moderationPending=null;if(moderationTrigger?.isConnected)moderationTrigger.focus();moderationTrigger=null});
   go('home');
 })();

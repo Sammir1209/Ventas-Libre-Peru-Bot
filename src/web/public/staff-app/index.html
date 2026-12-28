@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111213">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://telegram.org; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'none'; object-src 'none'; base-uri 'none'">
+  <title>VLP Staff · Gestión de comunidad</title>
+  <link rel="stylesheet" href="/staff-app/styles.css">
+  <script src="https://telegram.org/js/telegram-web-app.js?65" defer></script>
+  <script src="/staff-app/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Saltar al contenido</a>
+  <aside class="sidebar" aria-label="Secciones de escritorio">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 48 48" fill="none"><path d="M8 11h7l5.5 19H35l5-14H17" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="23" cy="36" r="2.7" fill="currentColor"/><circle cx="34" cy="36" r="2.7" fill="currentColor"/><path d="m35 7 1.5 4.5L41 13l-4.5 1.5L35 19l-1.5-4.5L29 13l4.5-1.5z" fill="currentColor"/></svg>
+      </div>
+      <div><strong>VLP<span>.</span></strong><small>Staff workspace</small></div>
+    </div>
+    <p class="nav-caption">GESTIÓN DEL GRUPO</p>
+    <nav id="desktop-nav">
+      <a href="#overview" data-section="overview"><span aria-hidden="true">⌂</span> Inicio</a>
+      <a href="#messages" data-section="messages"><span aria-hidden="true">▤</span> Bienvenida</a>
+      <a href="#rules" data-section="rules"><span aria-hidden="true">☷</span> Reglas</a>
+      <a href="#operations" data-section="operations"><span aria-hidden="true">⚙︎</span> Ajustes</a>
+    </nav>
+    <div class="sidebar-note"><div class="side-shield" aria-hidden="true">◇</div><div><strong>Acceso individual</strong><small>Identidad y grupo validados por el servidor de Telegram.</small></div></div>
+  </aside>
+  <div class="app">
+    <header class="header">
+      <div class="brand mobile-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48" fill="none"><path d="M8 11h7l5.5 19H35l5-14H17" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="23" cy="36" r="2.7" fill="currentColor"/><circle cx="34" cy="36" r="2.7" fill="currentColor"/><path d="m35 7 1.5 4.5L41 13l-4.5 1.5L35 19l-1.5-4.5L29 13l4.5-1.5z" fill="currentColor"/></svg>
+        </div>
+        <div><strong>VLP<span>.</span></strong><small>Staff workspace</small></div>
+      </div>
+      <div class="breadcrumb">Workspace <span>/</span> <strong>Comunidad</strong></div>
+      <div class="header-badge" id="auth-badge"><i></i><span>Sin validar</span></div>
+    </header>
+    <main id="main" tabindex="-1">
+      <section class="intro">
+        <div><p class="eyebrow">PANEL DE ADMINISTRACIÓN</p><h1>Tu comunidad, <em>en orden.</em></h1><p>Gestiona sus mensajes y reglas desde Telegram.</p></div>
+        <span class="real-pill">MODO REAL</span>
+      </section>
+      <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+      <section id="access" class="card access-card" aria-labelledby="access-title">
+        <div class="access-icon" aria-hidden="true">◇</div>
+        <div><p class="eyebrow" id="access-kicker">ACCESO SEGURO</p><h2 id="access-title">Validando acceso…</h2><p id="access-detail" class="muted">Comprobando la sesión de Telegram y tus grupos autorizados.</p></div>
+        <button id="retry" type="button" class="primary-button" hidden>Volver a intentar</button>
+      </section>
+      <div id="workspace" hidden>
+        <section class="card group-card" aria-labelledby="group-title">
+          <div><p class="eyebrow">COMUNIDAD AUTORIZADA</p><h2 id="group-title">Seleccionar grupo</h2><p class="muted">Solo aparecen grupos en los que el servidor confirma tus permisos.</p></div>
+          <label class="select-label" for="group-select"><span>Grupo</span><select id="group-select"><option value="">Elige un grupo</option></select></label>
+        </section>
+        <div id="group-panel" hidden>
+          <section id="overview" class="overview" aria-labelledby="overview-title">
+            <div class="section-heading"><div><p class="eyebrow">RESUMEN REAL</p><h2 id="overview-title">Administración del grupo</h2><p class="group-name" id="group-name"></p></div><span id="session-label" class="muted session-label">Sesión validada</span></div>
+            <div class="overview-grid">
+              <article class="mini-card"><span class="mini-icon" aria-hidden="true">✦</span><small>Bienvenida</small><strong id="summary-welcome"></strong><p>Modo configurado</p></article>
+              <article class="mini-card"><span class="mini-icon" aria-hidden="true">↗</span><small>Despedida</small><strong id="summary-farewell"></strong><p>Mensajes al salir</p></article>
+              <article class="mini-card"><span class="mini-icon" aria-hidden="true">☷</span><small>Reglas</small><strong id="summary-rules"></strong><p>Texto de la comunidad</p></article>
+            </div>
+          </section>
+          <form id="settings-form">
+            <section id="messages" class="card form-card" aria-labelledby="messages-title">
+              <div class="section-heading"><div><p class="eyebrow">COMUNICACIÓN</p><h2 id="messages-title">Bienvenida y despedida</h2></div><span class="tag">EDITABLE</span></div>
+              <div class="form-grid">
+                <label class="field"><span>Modo de bienvenida</span>
+                  <select name="welcomeMode" id="welcome-mode"><option value="verified">Solo tras verificación</option><option value="all">Todas las nuevas entradas</option><option value="off">Desactivada</option></select>
+                  <small>Controla cuándo se publica el saludo del grupo.</small>
+                </label>
+                <label class="toggle-field"><span><strong>Despedida</strong><small>Mensaje al abandonar el grupo</small></span><input type="checkbox" id="farewell" name="farewell"><span class="switch" aria-hidden="true"></span></label>
+              </div>
+              <label class="field"><span>Texto de bienvenida</span><textarea name="welcomeText" id="welcome-text" rows="4" maxlength="1200" placeholder="Escribe un mensaje de bienvenida"></textarea><small>Texto sencillo y respetuoso. No incluyas datos privados.</small><span class="counter" id="welcome-count">0 / 1200</span></label>
+              <label class="field"><span>Texto de despedida</span><textarea name="farewellText" id="farewell-text" rows="3" maxlength="1200" placeholder="Escribe un mensaje de despedida"></textarea><small>El texto se guarda sin estilos externos.</small><span class="counter" id="farewell-count">0 / 1200</span></label>
+              <div class="form-actions"><span id="message-change-state">Sin cambios pendientes</span><div><button id="discard-messages" type="button" class="secondary-button" disabled>Descartar</button><button id="save-messages" class="primary-button" type="submit" disabled>Guardar cambios</button></div></div>
+            </section>
+            <section id="rules" class="card form-card" aria-labelledby="rules-title">
+              <div class="section-heading"><div><p class="eyebrow">CONVIVENCIA</p><h2 id="rules-title">Reglas de la comunidad</h2></div><span class="tag">EDITABLE</span></div>
+              <label class="field"><span>Texto de reglas</span><textarea name="rulesText" id="rules-text" rows="6" maxlength="2600" placeholder="Define las reglas de convivencia del grupo"></textarea><small>Vacío elimina el texto personalizado. Evita información personal de miembros.</small><span class="counter" id="rules-count">0 / 2600</span></label>
+              <div class="form-actions"><span id="change-state" role="status">Sin cambios pendientes</span><div><button id="discard" type="button" class="secondary-button" disabled>Descartar</button><button id="save" class="primary-button" type="submit" disabled>Guardar cambios</button></div></div>
+            </section>
+          </form>
+          <section id="operations" class="card form-card" aria-labelledby="operations-title">
+            <div class="section-heading"><div><p class="eyebrow">ESTADO DE CONFIGURACIÓN</p><h2 id="operations-title">Ajustes operativos</h2></div><span class="tag muted-tag">SOLO LECTURA</span></div>
+            <div class="status-list">
+              <div><div><strong>Desafío de verificación</strong><small>Configuración actual del grupo</small></div><span class="badge" id="challenge-status"></span></div>
+              <div><div><strong>Eliminación de avisos</strong><small>Tiempo configurado para el mensaje</small></div><span class="badge" id="auto-delete-status"></span></div>
+              <div><div><strong>Horario de silencio</strong><small>Los cambios automáticos de permisos están suspendidos.</small></div><span class="badge warning">Revisión manual</span></div>
+            </div>
+            <p class="info-note">Este panel no cambia permisos del grupo, ejecuta sanciones ni modifica configuraciones de seguridad.</p>
+          </section>
+          <section class="card form-card" aria-labelledby="assistant-title">
+            <div class="section-heading"><div><p class="eyebrow">ASISTENTE IA</p><h2 id="assistant-title">Estado de configuración</h2></div><span class="tag muted-tag">SOLO LECTURA</span></div>
+            <div class="status-list">
+              <div><div><strong>Gemini</strong><small>Estado informado por el servidor</small></div><span id="gemini-status" class="badge">No disponible</span></div>
+              <div><div><strong>Groq</strong><small>Estado informado por el servidor</small></div><span id="groq-status" class="badge">No disponible</span></div>
+            </div>
+            <p class="info-note">Detectar configuración no valida la conexión. Este Mini App no hace llamadas a modelos ni activa funciones de IA.</p>
+          </section>
+          <section class="card future-section" aria-labelledby="future-title"><div><p class="eyebrow">DISPONIBILIDAD</p><h2 id="future-title">Otras vistas</h2><p class="muted">No disponibles en modo real: no se muestran listas de usuarios, auditorías ficticias ni estadísticas.</p></div><span class="badge">Sin conexión</span></section>
+        </div>
+      </div>
+      <footer><span aria-hidden="true">◇</span> Acceso por Telegram · Datos del grupo autorizado · Sin contraseñas compartidas</footer>
+    </main>
+  </div>
+  <nav class="mobile-nav" aria-label="Navegación principal">
+    <a href="#overview" data-section="overview"><span aria-hidden="true">⌂</span><span>Inicio</span></a>
+    <a href="#messages" data-section="messages"><span aria-hidden="true">▤</span><span>Mensajes</span></a>
+    <a href="#rules" data-section="rules"><span aria-hidden="true">☷</span><span>Reglas</span></a>
+    <a href="#operations" data-section="operations"><span aria-hidden="true">⚙︎</span><span>Ajustes</span></a>
+  </nav>
+  <dialog id="switch-dialog" aria-labelledby="switch-title">
+    <div class="section-heading"><div><p class="eyebrow">CAMBIO DE GRUPO</p><h2 id="switch-title">¿Descartar cambios?</h2></div></div>
+    <p class="muted">Los textos que todavía no guardaste se perderán al cambiar de grupo.</p>
+    <div class="dialog-buttons"><button id="cancel-switch" type="button" class="secondary-button">Seguir editando</button><button id="confirm-switch" type="button" class="primary-button">Descartar</button></div>
+  </dialog>
+</body>
+</html>

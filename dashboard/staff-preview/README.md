@@ -12,15 +12,17 @@ memoria de la página y se pierden al recargar.
 - Comunidad: estados ficticios de verificación, fichas mínimas con iniciales/nombre, rol y estado, y vista por rol.
 - Reportes privados: casos ficticios de categorías generales con filtro por estado; no nombres, envío, publicación ni sanciones.
 - Mediaciones: solo métricas agregadas ficticias de orientación/revisión/cierre, sin fondos, transacciones, casos individuales ni acciones. Cualquier uso real lícito requeriría revisión humana.
+- Moderación: escenario ficticio individual con opciones conceptuales de advertencia, revisión humana o restablecimiento, motivo general, vista previa y confirmar/cancelar. Solo cambia una etiqueta en memoria, sin destinatario ni sanciones.
+- Asistente IA: habilitación, tono, alcance fijo al invocar y respuesta preescrita; sin modelo, claves, conversaciones o perfiles.
 - Protección: presentación de controles y umbrales mock; no moderación.
-- Ajustes: bienvenida tras verificación, reglas, despedida y horario silencioso.
+- Ajustes: indicadores y controles manuales mock de verificación, bienvenida, reglas, despedida y horario silencioso.
 - Estado y monitoreo: disponibilidad/despliegue/cola, tasa de fallo ficticias y
   eventos agregados de protección.
 - Auditoría: historial sintético, sin identificación personal.
 - Comandos: guía segura de ayuda, reglas, verificación, configuración e
   identidad; no ejecuta órdenes.
-- Móvil: cinco destinos más «Más» (Estado, Reportes, Mediaciones, Auditoría y Comandos). Escritorio:
-  sidebar con las nueve vistas.
+- Móvil: cinco destinos más «Más» (Moderación, IA, Configuración, Estado, Reportes, Mediaciones, Auditoría y Comandos). Escritorio:
+  sidebar agrupado con once vistas.
 
 ## Ejecutar / compilar
 
