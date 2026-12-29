@@ -88,7 +88,7 @@ test('local actual canvas generates a lightweight JPEG at 600×580 for both scop
   }
 });
 
-test('/miperfil private command uses only invoking account, not arguments or reply target', async () => {
+test('/mi private command uses only invoking account, not arguments or reply target', async () => {
   const renderer = fakeRenderer();
   const { ctx, photos, replies } = privateContext({
     match: '@otra_persona', message: { chat: { id: SELF.id }, reply_to_message: { from: OTHER } },
@@ -102,7 +102,7 @@ test('/miperfil private command uses only invoking account, not arguments or rep
   assert.deepEqual(photos[0].options.reply_markup.inline_keyboard[0].map(x=>x.text),['𝗩𝗘𝗥𝗜𝗙𝗜𝗖𝗔𝗥','𝗣𝗘𝗥𝗙𝗜𝗟']);
 });
 
-test('/miperfil rejects group, mismatched private chat, missing sender and bot', async () => {
+test('/mi rejects group, mismatched private chat, missing sender and bot', async () => {
   const renderer = fakeRenderer();
   const handler = createHandler(renderer);
   for (const extra of [
@@ -319,7 +319,7 @@ test('private commands pass only own avatar and ID to rendering; public group is
   await createInfoHandler(options)(priv.ctx);
   const group=groupContext();
   await createInfoHandler(options)(group.ctx);
-  assert.equal(avatarCalls,1); // Only /miperfil image-first; /info defers.
+  assert.equal(avatarCalls,1); // Only /mi image-first; /info defers.
   assert.deepEqual(renderer.renders,[[SELF,{showOwnId:true,avatar:png}]]);
   assert.match(priv.photos[0].options.caption,/ID de Telegram: 101/);
   assert.match(priv.replies[0].text,/ID de Telegram: 101/);
@@ -730,4 +730,12 @@ test('special name text to on-demand card keeps original text/entities and no HT
   assert.equal(edited.caption,view.text);
   assert.deepEqual(edited.caption_entities,view.entities);
   assert.equal(edited.parse_mode,undefined);
+});
+
+
+test('/mi is the sole registered dedicated own-profile command', () => {
+  const {register}=require('../src/modules/selfProfile/handler');
+  const commands=[];
+  register({command:(name)=>commands.push(name),callbackQuery:()=>{}});
+  assert.deepEqual(commands,['mi',['info','ficha']]);
 });

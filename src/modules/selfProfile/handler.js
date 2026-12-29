@@ -93,8 +93,8 @@ async function sendTextCard(ctx,user,options,actions){
 }
 
 const makeFile = buffer => new InputFile(buffer, 'perfil.jpg');
-const PRIVATE_ONLY = '🔒 Para ver tu perfil personal, abre un chat privado con el bot y escribe /miperfil.';
-const NO_ACCESS = '🔒 No se pudo confirmar el acceso para esta ficha en el grupo. Usa /miperfil en privado para ver tu perfil.';
+const PRIVATE_ONLY = '🔒 Para ver tu perfil personal, abre un chat privado con el bot y escribe /mi.';
+const NO_ACCESS = '🔒 No se pudo confirmar el acceso para esta ficha en el grupo. Usa /mi en privado para ver tu perfil.';
 const REPLY_ONLY = 'Para una ficha de esta comunidad, responde a un mensaje visible del grupo y usa /info. La búsqueda por ID o @usuario no está disponible.';
 
 // No command arguments or reply target can change the data source here.
@@ -141,7 +141,7 @@ function createInfoHandler({ render = renderSelfProfile, makeInput = makeFile, o
 
 function register(bot, { allowGroupInfo = true } = {}) {
   const actions=createProfileActions({authorizeGroup:(ctx,chatId,targetId)=>allowGroupInfo?authorizeCurrentGroup(ctx,chatId,targetId,isRegisteredCommunity):null});
-  bot.command('miperfil', createHandler({actions}));
+  bot.command('mi', createHandler({actions}));
   // Registered before the legacy broader /info module in both bot entry points.
   bot.command(['info', 'ficha'], createInfoHandler({ allowGroupInfo, actions }));
   bot.callbackQuery(CALLBACK,ctx=>actions.handle(ctx));
